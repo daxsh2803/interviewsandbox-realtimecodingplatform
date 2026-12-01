@@ -591,6 +591,119 @@ class YjsManager {
         });
       }
     });
+
+    // yjs:awareness: Stateless cursor/selection awareness relay with clientId tracking
+    socket.on('yjs:awareness', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const { interviewId, problemId, update, clientId } = payload;
+
+      if (!interviewId || socket.data.interviewId !== interviewId) {
+        return socket.emit('yjs:error', {
+          message: 'Unauthorized for this interview document'
+        });
+      }
+
+      if (!problemId || !update) return;
+
+      const updateLength = update.byteLength !== undefined ? update.byteLength : update.length;
+      if (updateLength === undefined || updateLength > 51200) return;
+
+      if (clientId !== undefined && clientId !== null) {
+        if (!socket.data.awarenessClients) {
+          socket.data.awarenessClients = new Map();
+        }
+        const key = `${interviewId}:${problemId}`;
+        if (!socket.data.awarenessClients.has(key)) {
+          socket.data.awarenessClients.set(key, {
+            interviewId,
+            problemId,
+            clientIds: new Set()
+          });
+        }
+        socket.data.awarenessClients.get(key).clientIds.add(clientId);
+      }
+
+      socket.to(`interview:${interviewId}`).emit('yjs:awareness', {
+        interviewId,
+        problemId,
+        update
+      });
+    });
+
+    // yjs:awareness-query: Ask existing peers in the interview to re-broadcast their awareness state
+    socket.on('yjs:awareness-query', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const { interviewId, problemId } = payload;
+
+      if (!interviewId || socket.data.interviewId !== interviewId) {
+        return socket.emit('yjs:error', {
+          message: 'Unauthorized for this interview document'
+        });
+      }
+
+      if (!problemId) return;
+
+      socket.to(`interview:${interviewId}`).emit('yjs:awareness-query', {
+        interviewId,
+        problemId
+      });
+    });
+
+    // yjs:awareness-remove: Remove awareness state when a peer switches problems or unmounts
+    socket.on('yjs:awareness-remove', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const { interviewId, problemId, clientIds, clientId } = payload;
+
+      if (!interviewId || socket.data.interviewId !== interviewId) {
+        return socket.emit('yjs:error', {
+          message: 'Unauthorized for this interview document'
+        });
+      }
+
+      if (!problemId) return;
+
+      const idsToRemove = Array.isArray(clientIds)
+        ? clientIds
+        : (clientId !== undefined && clientId !== null ? [clientId] : []);
+
+      if (idsToRemove.length === 0) return;
+
+      if (socket.data.awarenessClients) {
+        const key = `${interviewId}:${problemId}`;
+        const entry = socket.data.awarenessClients.get(key);
+        if (entry) {
+          for (const id of idsToRemove) {
+            entry.clientIds.delete(id);
+          }
+          if (entry.clientIds.size === 0) {
+            socket.data.awarenessClients.delete(key);
+          }
+        }
+      }
+
+      socket.to(`interview:${interviewId}`).emit('yjs:awareness-remove', {
+        interviewId,
+        problemId,
+        clientIds: idsToRemove
+      });
+    });
+  }
+
+  cleanupAwarenessForSocket(socket) {
+    const tracked = socket?.data?.awarenessClients;
+    if (!tracked || tracked.size === 0) return;
+
+    for (const entry of tracked.values()) {
+      const { interviewId, problemId, clientIds } = entry;
+      if (interviewId && clientIds && clientIds.size > 0) {
+        socket.to(`interview:${interviewId}`).emit('yjs:awareness-remove', {
+          interviewId,
+          problemId,
+          clientIds: Array.from(clientIds)
+        });
+      }
+    }
+    tracked.clear();
   }
 
   async destroy() {
@@ -632,6 +745,7 @@ const attachSocketToDoc = (...args) => defaultManager.attachSocketToDoc(...args)
 const cleanupSocketFromDocs = (...args) => defaultManager.cleanupSocketFromDocs(...args);
 const checkYjsUpdateRateLimit = (...args) => defaultManager.checkYjsUpdateRateLimit(...args);
 const registerYjsHandlers = (socket) => defaultManager.registerYjsHandlers(socket);
+const cleanupAwarenessForSocket = (socket) => defaultManager.cleanupAwarenessForSocket(socket);
 const closeYjsSync = () => defaultManager.destroy();
 
 module.exports = {
@@ -647,5 +761,6 @@ module.exports = {
   cleanupSocketFromDocs,
   checkYjsUpdateRateLimit,
   registerYjsHandlers,
+  cleanupAwarenessForSocket,
   closeYjsSync,
 };

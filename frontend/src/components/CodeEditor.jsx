@@ -12,10 +12,36 @@ const LANGUAGES = [
 
 const normalizeLF = (str) => (typeof str === 'string' ? str.replace(/\r\n/g, '\n') : '');
 
-export const CodeEditor = ({ language, setLanguage, yDoc, readOnly = false, activeProblem }) => {
+const hexToRgba = (hex, alpha = 0.25) => {
+  if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) {
+    return `rgba(96, 165, 250, ${alpha})`;
+  }
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+};
+
+const escapeCssContent = (str) => {
+  return String(str || 'Peer')
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\r?\n/g, ' ');
+};
+
+export const CodeEditor = ({
+  language,
+  setLanguage,
+  yDoc,
+  awareness = null,
+  remoteUsers = [],
+  readOnly = false,
+  activeProblem
+}) => {
   const [editor, setEditor] = useState(null);
   const bindingRef = useRef(null);
   const monacoRef = useRef(null);
+  const awarenessStyleRef = useRef(null);
   const [isBound, setIsBound] = useState(false);
 
   const handleEditorMount = (editorInstance, monacoInstance) => {
@@ -42,7 +68,7 @@ export const CodeEditor = ({ language, setLanguage, yDoc, readOnly = false, acti
     }
 
     const type = yDoc.getText('sourceCode');
-    const binding = new MonacoBinding(type, model, new Set([editor]), null);
+    const binding = new MonacoBinding(type, model, new Set([editor]), awareness || null);
     bindingRef.current = binding;
     setIsBound(true);
 
@@ -51,7 +77,65 @@ export const CodeEditor = ({ language, setLanguage, yDoc, readOnly = false, acti
       bindingRef.current = null;
       setIsBound(false);
     };
-  }, [editor, yDoc]);
+  }, [editor, yDoc, awareness]);
+
+  // 1b. Dynamic CSS rules for remote cursors & floating name tags
+  useEffect(() => {
+    if (!awarenessStyleRef.current) {
+      const styleEl = document.createElement('style');
+      styleEl.setAttribute('data-yjs-awareness', 'true');
+      document.head.appendChild(styleEl);
+      awarenessStyleRef.current = styleEl;
+    }
+
+    const cssRules = remoteUsers
+      .map((peer) => {
+        const clientId = Number(peer.clientId);
+        if (!Number.isFinite(clientId)) return '';
+        const color = /^#[0-9a-fA-F]{6}$/.test(peer.color) ? peer.color : '#60a5fa';
+        const tint = hexToRgba(color, 0.25);
+        const label = escapeCssContent(peer.name);
+
+        return `
+          .yRemoteSelection-${clientId} {
+            background-color: ${tint};
+          }
+          .yRemoteSelectionHead-${clientId} {
+            position: relative;
+            border-left: 2px solid ${color};
+          }
+          .yRemoteSelectionHead-${clientId}::after {
+            content: "${label}";
+            position: absolute;
+            top: -1.3em;
+            left: -2px;
+            background-color: ${color};
+            color: #0f111a;
+            font-family: 'Inter', sans-serif;
+            font-size: 10px;
+            font-weight: 700;
+            line-height: 1.2;
+            padding: 1px 5px;
+            border-radius: 3px 3px 3px 0;
+            white-space: nowrap;
+            pointer-events: none;
+            z-index: 20;
+          }
+        `;
+      })
+      .join('\n');
+
+    awarenessStyleRef.current.textContent = cssRules;
+  }, [remoteUsers]);
+
+  useEffect(() => {
+    return () => {
+      if (awarenessStyleRef.current && awarenessStyleRef.current.parentNode) {
+        awarenessStyleRef.current.parentNode.removeChild(awarenessStyleRef.current);
+        awarenessStyleRef.current = null;
+      }
+    };
+  }, []);
 
   // 2. Yjs-safe Auto-fill when problem is selected / assigned
   // Only auto-insert if initial Yjs sync has completed AND the editor is currently empty
@@ -213,7 +297,30 @@ export const CodeEditor = ({ language, setLanguage, yDoc, readOnly = false, acti
           </button>
         </div>
 
-        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Collaborative Mode</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', overflow: 'hidden' }}>
+          {remoteUsers.length > 0 ? (
+            remoteUsers.map((peer) => (
+              <span
+                key={peer.clientId}
+                className="editor-peer-pill"
+                title={peer.role ? `${peer.name} (${peer.role})` : peer.name}
+              >
+                <span
+                  style={{
+                    width: '7px',
+                    height: '7px',
+                    borderRadius: '50%',
+                    backgroundColor: peer.color,
+                    flexShrink: 0
+                  }}
+                />
+                <span>{peer.name}</span>
+              </span>
+            ))
+          ) : (
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Collaborative Mode</span>
+          )}
+        </div>
       </div>
       
       <div className="editor-wrapper" style={{ flex: 1, minHeight: 0 }}>

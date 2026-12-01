@@ -8,10 +8,12 @@ import { ProblemPanel } from '../components/ProblemPanel';
 import { CodeEditor } from '../components/CodeEditor';
 import { ExecutionPanel } from '../components/ExecutionPanel';
 import { useYjsProvider } from '../api/useYjsProvider';
+import { useAuth } from '../context/AuthContext';
 
 export const InterviewWorkspace = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   
   const [interview, setInterview] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -163,7 +165,18 @@ export const InterviewWorkspace = () => {
     };
   }, [id]);
 
-  const yDoc = useYjsProvider(id, activeProblemId, socketStatus, isInterviewJoined);
+  const { yDoc, awareness, remoteUsers } = useYjsProvider(
+    id,
+    activeProblemId,
+    socketStatus,
+    isInterviewJoined,
+    {
+      id: user?.id,
+      name: user?.name || user?.email,
+      email: user?.email,
+      role: userRole
+    }
+  );
 
   const handleProblemChange = async (probId) => {
     if (userRole === 'INTERVIEWER') {
@@ -284,6 +297,8 @@ export const InterviewWorkspace = () => {
             language={language}
             setLanguage={setLanguage}
             yDoc={yDoc}
+            awareness={awareness}
+            remoteUsers={remoteUsers}
             readOnly={(userRole !== 'INTERVIEWER' && editorLocked) || isCompleted}
             activeProblem={interview?.problems?.find(p => p.id === activeProblemId)}
           />

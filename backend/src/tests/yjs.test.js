@@ -699,4 +699,144 @@ describe('Yjs Real-Time Collaboration', () => {
       })
       .catch(done);
   });
+
+  describe('Yjs Awareness Relay & Ghost-Cursor Cleanup', () => {
+    it('should relay yjs:awareness updates to peers in the room without echoing to sender', (done) => {
+      setupClient('user-aw-1', (c1) => {
+        client1 = c1;
+        client1.emit('interview:join', { interviewId });
+
+        client1.on('interview:joined', () => {
+          setupClient('user-aw-2', (c2) => {
+            client2 = c2;
+            client2.emit('interview:join', { interviewId });
+
+            client2.on('interview:joined', () => {
+              let echoedToSender = false;
+              client1.on('yjs:awareness', () => {
+                echoedToSender = true;
+              });
+
+              client2.on('yjs:awareness', (payload) => {
+                expect(payload).toEqual({
+                  interviewId,
+                  problemId,
+                  update: [1, 2, 3, 4]
+                });
+                setTimeout(() => {
+                  expect(echoedToSender).toBe(false);
+                  done();
+                }, 40);
+              });
+
+              client1.emit('yjs:awareness', {
+                interviewId,
+                problemId,
+                clientId: 101,
+                update: [1, 2, 3, 4]
+              });
+            });
+          });
+        });
+      });
+    });
+
+    it('should reject yjs:awareness payloads for interviews the socket has not joined', (done) => {
+      setupClient('user-aw-joined', (c1) => {
+        client1 = c1;
+        client1.emit('interview:join', { interviewId });
+
+        client1.on('interview:joined', () => {
+          setupClient('user-aw-unjoined', (c2) => {
+            client2 = c2;
+
+            let leakedToPeer = false;
+            client1.on('yjs:awareness', () => {
+              leakedToPeer = true;
+            });
+
+            client2.on('yjs:error', (errPayload) => {
+              expect(errPayload.message).toBe('Unauthorized for this interview document');
+              setTimeout(() => {
+                expect(leakedToPeer).toBe(false);
+                done();
+              }, 40);
+            });
+
+            client2.emit('yjs:awareness', {
+              interviewId,
+              problemId,
+              clientId: 202,
+              update: [9, 8, 7]
+            });
+          });
+        });
+      });
+    });
+
+    it('should relay yjs:awareness-query to peers without echoing to sender', (done) => {
+      setupClient('user-q-1', (c1) => {
+        client1 = c1;
+        client1.emit('interview:join', { interviewId });
+
+        client1.on('interview:joined', () => {
+          setupClient('user-q-2', (c2) => {
+            client2 = c2;
+            client2.emit('interview:join', { interviewId });
+
+            client2.on('interview:joined', () => {
+              let echoed = false;
+              client2.on('yjs:awareness-query', () => {
+                echoed = true;
+              });
+
+              client1.on('yjs:awareness-query', (payload) => {
+                expect(payload).toEqual({ interviewId, problemId });
+                setTimeout(() => {
+                  expect(echoed).toBe(false);
+                  done();
+                }, 40);
+              });
+
+              client2.emit('yjs:awareness-query', { interviewId, problemId });
+            });
+          });
+        });
+      });
+    });
+
+    it('should automatically broadcast yjs:awareness-remove with tracked clientIds on disconnect', (done) => {
+      setupClient('user-dc-1', (c1) => {
+        client1 = c1;
+        client1.emit('interview:join', { interviewId });
+
+        client1.on('interview:joined', () => {
+          setupClient('user-dc-2', (c2) => {
+            client2 = c2;
+            client2.emit('interview:join', { interviewId });
+
+            client2.on('interview:joined', () => {
+              client2.on('yjs:awareness-remove', (payload) => {
+                expect(payload.interviewId).toBe(interviewId);
+                expect(payload.problemId).toBe(problemId);
+                expect(payload.clientIds).toEqual([555]);
+                done();
+              });
+
+              client2.once('yjs:awareness', () => {
+                client1.disconnect();
+              });
+
+              client1.emit('yjs:awareness', {
+                interviewId,
+                problemId,
+                clientId: 555,
+                update: [5, 5, 5]
+              });
+            });
+          });
+        });
+      });
+    });
+  });
 });

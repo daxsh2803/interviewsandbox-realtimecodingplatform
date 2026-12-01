@@ -2,7 +2,7 @@ const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
 const config = require('./config');
 const db = require('./db');
-const { registerYjsHandlers, cleanupSocketFromDocs } = require('./yjsManager');
+const { registerYjsHandlers, cleanupSocketFromDocs, cleanupAwarenessForSocket } = require('./yjsManager');
 const { createAdapter } = require('@socket.io/redis-adapter');
 const { redisClient, pubClient, subClient } = require('./db/redis');
 
@@ -46,6 +46,9 @@ const initSocket = (httpServer) => {
 
     if (interviewId) {
       const roomName = `interview:${interviewId}`;
+
+      // Broadcast awareness removal for any tracked clientIds before leaving the room
+      cleanupAwarenessForSocket(socket);
 
       socket.leave(roomName);
 
