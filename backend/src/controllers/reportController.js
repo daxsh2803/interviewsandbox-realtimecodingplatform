@@ -11,7 +11,10 @@ exports.getInterviewReport = async (req, res, next) => {
     }
     const isInterviewer = role === 'INTERVIEWER';
 
-    const interviewRes = await db.query('SELECT * FROM interviews WHERE id = $1', [id]);
+    const interviewRes = await db.query(
+      'SELECT id, title, status, scheduled_at, started_at, ended_at, created_at, updated_at FROM interviews WHERE id = $1',
+      [id]
+    );
     if (interviewRes.rowCount === 0) {
       return res.status(404).json({ error: 'Interview not found' });
     }
@@ -33,15 +36,30 @@ exports.getInterviewReport = async (req, res, next) => {
 
     const statsRes = await db.query(`
       SELECT
-        COUNT(ce.id) as execution_count,
-        COUNT(DISTINCT s.id) as submission_count
-      FROM interviews i
-      LEFT JOIN code_executions ce ON i.id = ce.interview_id
-      LEFT JOIN submissions s ON i.id = s.interview_id
-      WHERE i.id = $1
-      GROUP BY i.id
+        (SELECT COUNT(*) FROM code_executions ce WHERE ce.interview_id = $1) AS execution_count,
+        (SELECT COUNT(*) FROM submissions s WHERE s.interview_id = $1) AS submission_count,
+        (SELECT COUNT(*) FROM submissions s WHERE s.interview_id = $1 AND s.status = 'Accepted') AS accepted_count,
+        (SELECT COUNT(DISTINCT s.problem_id) FROM submissions s WHERE s.interview_id = $1) AS problems_attempted,
+        (SELECT COUNT(DISTINCT s.problem_id) FROM submissions s WHERE s.interview_id = $1 AND s.status = 'Accepted') AS problems_solved
     `, [id]);
-    const stats = statsRes.rows[0] || { execution_count: 0, submission_count: 0 };
+    const rawStats = statsRes.rows[0] || {};
+    const executionCount = parseInt(rawStats.execution_count ?? 0, 10) || 0;
+    const submissionCount = parseInt(rawStats.submission_count ?? 0, 10) || 0;
+    const acceptedCount = parseInt(rawStats.accepted_count ?? 0, 10) || 0;
+    const problemsAttempted = parseInt(rawStats.problems_attempted ?? 0, 10) || 0;
+    const problemsSolved = parseInt(rawStats.problems_solved ?? 0, 10) || 0;
+    const problemsAssigned = problemsRes.rows.length;
+    const passRate = submissionCount > 0 ? Math.round((acceptedCount / submissionCount) * 100) : 0;
+
+    const stats = {
+      execution_count: executionCount,
+      submission_count: submissionCount,
+      accepted_count: acceptedCount,
+      problems_attempted: problemsAttempted,
+      problems_solved: problemsSolved,
+      problems_assigned: problemsAssigned,
+      pass_rate: passRate
+    };
 
     let notes = null;
     if (isInterviewer) {

@@ -29,16 +29,16 @@ describe('Report and History API', () => {
       expect(res.body.error).toBe('User is not a participant in this interview');
     });
 
-    it('should return full report for interviewer', async () => {
+    it('should return full report for interviewer without exposing driver_code', async () => {
       db.query
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ role: 'INTERVIEWER' }] }) // Participant check
-        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: interviewId, title: 'Test Interview' }] }) // Interview metadata
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: interviewId, title: 'Test Interview', status: 'COMPLETED' }] }) // Interview metadata
         .mockResolvedValueOnce({ rowCount: 2, rows: [
-          { id: 'user1', role: 'INTERVIEWER' },
-          { id: 'user2', role: 'CANDIDATE' }
+          { id: 'user1', name: 'Int One', email: 'int@test.com', role: 'INTERVIEWER' },
+          { id: 'user2', name: 'Cand One', email: 'cand@test.com', role: 'CANDIDATE' }
         ] }) // Participants
-        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'prob1', title: 'Two Sum' }] }) // Problems
-        .mockResolvedValueOnce({ rowCount: 1, rows: [{ execution_count: 5, submission_count: 2 }] }) // Stats
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'prob1', title: 'Two Sum', difficulty: 'EASY', starter_code: { javascript: '// starter' } }] }) // Problems
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ execution_count: '5', submission_count: '4', accepted_count: '2', problems_attempted: '1', problems_solved: '1' }] }) // Stats
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ notes: 'Good candidate' }] }); // Notes
 
       const res = await request(app)
@@ -48,20 +48,29 @@ describe('Report and History API', () => {
       expect(res.status).toBe(200);
       expect(res.body.interview.title).toBe('Test Interview');
       expect(res.body.participants.length).toBe(2);
-      expect(res.body.stats.execution_count).toBe(5);
+      expect(res.body.problems[0].driver_code).toBeUndefined();
+      expect(res.body.stats).toEqual({
+        execution_count: 5,
+        submission_count: 4,
+        accepted_count: 2,
+        problems_attempted: 1,
+        problems_solved: 1,
+        problems_assigned: 1,
+        pass_rate: 50
+      });
       expect(res.body.notes).toBe('Good candidate');
     });
 
-    it('should return candidate-safe report for candidate', async () => {
+    it('should return candidate-safe report for candidate without notes or driver_code', async () => {
       db.query
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ role: 'CANDIDATE' }] }) // Participant check
-        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: interviewId, title: 'Test Interview' }] }) // Interview metadata
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: interviewId, title: 'Test Interview', status: 'COMPLETED' }] }) // Interview metadata
         .mockResolvedValueOnce({ rowCount: 2, rows: [
           { id: 'user1', role: 'INTERVIEWER' },
           { id: 'user2', role: 'CANDIDATE' }
         ] }) // Participants
-        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'prob1', title: 'Two Sum' }] }) // Problems
-        .mockResolvedValueOnce({ rowCount: 1, rows: [{ execution_count: 5, submission_count: 2 }] }); // Stats
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'prob1', title: 'Two Sum', difficulty: 'EASY' }] }) // Problems
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ execution_count: '5', submission_count: '2', accepted_count: '1', problems_attempted: '1', problems_solved: '1' }] }); // Stats
 
       const res = await request(app)
         .get(`/api/interviews/${interviewId}/report`)
@@ -69,6 +78,10 @@ describe('Report and History API', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.notes).toBeUndefined(); // Notes are hidden from candidate
+      expect(res.body.problems[0].driver_code).toBeUndefined();
+      expect(res.body.stats.pass_rate).toBe(50);
+      // Notes table was never queried for candidate
+      expect(db.query).toHaveBeenCalledTimes(5);
     });
   });
 

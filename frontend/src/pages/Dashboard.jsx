@@ -111,19 +111,35 @@ export const Dashboard = () => {
                   <p style={{ margin: '0 0 0.5rem 0' }}><strong>Role:</strong> {interview.role}</p>
                   <p style={{ margin: 0 }}><strong>ID:</strong> {interview.id}</p>
                 </div>
-                <div style={{ display: 'flex', gap: '1rem' }}>
+                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
                   <button
                     className="btn btn-primary"
+                    style={{ width: 'auto', flex: '0 0 auto', padding: '0.5rem 1rem', fontSize: '0.88rem' }}
                     onClick={() => navigate(`/interviews/${interview.id}`)}
                   >
                     Enter Workspace
                   </button>
-                  <button
-                    className="btn btn-secondary"
-                    onClick={() => navigate(`/interviews/${interview.id}/report`)}
-                  >
-                    View Report
-                  </button>
+                  {interview.status === 'COMPLETED' && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/interviews/${interview.id}/report`)}
+                      style={{
+                        width: 'auto',
+                        flex: '0 0 auto',
+                        padding: '0.5rem 1rem',
+                        fontSize: '0.88rem',
+                        fontWeight: 500,
+                        borderRadius: 'var(--radius-md)',
+                        border: '1px solid var(--border-color)',
+                        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                        color: 'var(--text-main)',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      View Report
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
