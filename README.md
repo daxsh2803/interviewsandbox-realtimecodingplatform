@@ -12,7 +12,7 @@ The platform follows a 3-tier architecture with dedicated distributed layers for
 - **Judge0 CE**: Sandboxed code execution engine evaluating user code against sample and hidden test cases.
 
 ## Technology Stack
-- **Frontend:** React, Vite, Monaco Editor (`@monaco-editor/react`), Yjs, `y-monaco`
+- **Frontend:** React, Vite, Monaco Editor (`@monaco-editor/react`), Yjs, `y-monaco`, `y-protocols`
 - **Backend:** Node.js, Express.js, Socket.io, `@socket.io/redis-adapter`, Yjs
 - **Database:** PostgreSQL (`pg`)
 - **Ephemeral State & Cache:** Redis (`redis`)
@@ -46,6 +46,25 @@ The platform follows a 3-tier architecture with dedicated distributed layers for
 ### 4. Zero-Tunnel Local Development (Judge0 Polling Fallback)
 - **Automatic Fallback**: Hosted Judge0 cannot deliver webhook callbacks to local environments (`http://localhost:5000/...`). When `JUDGE0_CALLBACK_URL` contains `localhost`/`127.0.0.1` or `JUDGE0_ENABLE_POLLING=true`, the backend automatically polls Judge0 (`GET /submissions/:token`) until terminal status (`status.id >= 3`).
 - **Seamless Emission**: Polled results are routed through the exact same idempotent pipeline as webhooks, immediately emitting status updates to the frontend via Socket.io without requiring ngrok or public tunnels.
+
+### 5. Per-Test-Case Submission Breakdown & Submissions History Tab
+- **Hidden-Safe Masking**: Submissions expose per-test-case verdicts (`Accepted`, `Wrong Answer`, etc.), execution time, and memory while strictly masking `input`, `expectedOutput`, `actualOutput`, and `stderr` whenever `is_hidden = true` so hidden cases never leak over shared Socket.io rooms or HTTP responses.
+- **Interactive Case Pills**: Clicking `Submit` or selecting any past entry opens clickable test-case status pills (`Case N` / `Hidden N`) to inspect sample I/O and failure details.
+- **Problem-Scoped History**: A `Submissions` tab in `ExecutionPanel` lists past submissions scoped to the active problem, including a read-only view of the submitted source code.
+
+### 6. Real-Time Collaborative Cursors & Peer Presence (Yjs Awareness)
+- **Stateless Socket.io Relay**: Relays `yjs:awareness`, `yjs:awareness-query`, and `yjs:awareness-remove` events across the interview room and tracks per-socket client IDs for automatic ghost-cursor cleanup on disconnect or room leave.
+- **Live Cursors & Toolbar Pills**: Renders per-peer colored carets, selections, and floating name tags inside Monaco via `y-protocols/awareness` and `MonacoBinding`, alongside live collaborator pills in the workspace toolbar.
+
+### 7. Interviewer Workflow Controls
+- **Email-Based Participant Invites**: `POST /api/interviews/:id/participants` supports inviting collaborators by `{ email, role }` (`CANDIDATE` or `INTERVIEWER`) via an in-workspace modal as well as legacy `user_id`.
+- **Compact Controls Bar**: Keeps session actions (`End Interview`, `Lock Editor`, `Invite`, `Notes`) aligned in a single compact workspace bar.
+- **Private Interviewer Notes Drawer**: Slide-over **Interviewer Notes** drawer backed by `GET/PUT /api/interviews/:id/notes` with unsaved-change indicator and `Ctrl+S` save shortcut (strictly hidden from candidates).
+
+### 8. Post-Interview Report (`/interviews/:id/report`)
+- **Summary Metrics**: Displays interview status, participant role pills, problems solved vs. assigned, total submissions, and overall accepted pass rate (`pass_rate`).
+- **Expandable Breakdowns & Snapshots**: Lists all submissions with expandable hidden-safe per-test-case breakdowns, read-only submitted source code, and persisted code snapshots.
+- **Role-Gated Notes & Dashboard Link**: Includes a private notes editor for interviewers (strictly omitted for candidates) and a `View Report` button on the Dashboard for `COMPLETED` interviews.
 
 ---
 
@@ -87,7 +106,7 @@ Database migrations are tracked in the `migrations` table and run sequentially f
 - `POST /api/interviews` - Create interview (Creator assigned `INTERVIEWER` role)
 - `GET /api/interviews` - List user's interviews
 - `GET /api/interviews/:id` - Get interview metadata, participants, and assigned problems
-- `POST /api/interviews/:id/participants` - Add participant (`CANDIDATE` or `INTERVIEWER`)
+- `POST /api/interviews/:id/participants` - Invite/add participant (`{ email, role }` or `user_id` as `CANDIDATE` or `INTERVIEWER`)
 - `POST /api/interviews/:id/problems` - Assign problem to interview
 - `DELETE /api/interviews/:id/problems/:problemId` - Remove problem from interview
 - `PATCH /api/interviews/:id/status` - Update interview status (`WAITING`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`)
@@ -117,18 +136,20 @@ Database migrations are tracked in the `migrations` table and run sequentially f
 The application uses the following environment variables (configured via `.env`):
 - `PORT`: Backend server HTTP port (default: `5000`).
 - `NODE_ENV`: Runtime environment (`development`, `production`, `test`).
+- `TRUST_PROXY`: Express `trust proxy` setting when running behind Nginx (default: `1`).
 - `DATABASE_URL`: Primary PostgreSQL connection string (e.g., `postgresql://postgres:postgres@localhost:5433/interview_db`).
 - `TEST_DATABASE_URL`: Dedicated PostgreSQL connection string for automated testing (e.g., `postgresql://postgres:postgres@localhost:5433/interview_sandbox_test`). Isolates Jest integration tests from development data.
 - `REDIS_URL`: Redis connection string for ephemeral state and Socket.io adapter (e.g., `redis://localhost:6379`).
 - `JWT_SECRET`: Secret key used for signing authentication JWT cookies.
+- `VITE_FRONTEND_URL`: Allowed CORS origin for Express and Socket.io (e.g., `http://localhost:8080` in Docker Compose or `http://localhost:5173` in local Vite dev).
 - `JUDGE0_BASE_URL`: Base URL for the Judge0 CE API (e.g., `https://ce.judge0.com` or `http://localhost:2358`).
 - `JUDGE0_API_KEY`: RapidAPI or self-hosted API key for Judge0 (optional if unauthenticated).
 - `JUDGE0_CALLBACK_URL`: Webhook URL for Judge0 execution callbacks (e.g., `http://localhost:5000/api/executions/judge0/callback` locally, or public IP / domain in production).
 - `JUDGE0_CALLBACK_SECRET`: Secret header/query token for authenticating Judge0 callbacks.
 - `JUDGE0_CPU_TIME_LIMIT` / `JUDGE0_WALL_TIME_LIMIT` / `JUDGE0_MEMORY_LIMIT`: Sandboxed resource constraints.
 - `JUDGE0_ENABLE_POLLING`: Explicitly enables polling fallback for missed webhooks or local development (auto-enabled when `JUDGE0_CALLBACK_URL` is `localhost` / `127.0.0.1`).
-- `VITE_API_URL`: Backend API URL consumed by the Vite frontend (e.g., `http://localhost:5000`).
-- `VITE_SOCKET_URL`: WebSocket URL consumed by the frontend (e.g., `ws://localhost:5000`).
+- `VITE_API_URL`: Backend API URL consumed by the Vite frontend (e.g., `http://localhost:5000/api` for local dev, `/api` in Docker/Nginx builds).
+- `VITE_SOCKET_URL`: WebSocket base URL consumed by the frontend (e.g., `http://localhost:5000` for local dev; leave empty in Docker/Nginx builds for same-origin `/socket.io`).
 
 ---
 
@@ -172,6 +193,18 @@ The application uses the following environment variables (configured via `.env`)
    - Frontend: [http://localhost:5173](http://localhost:5173)
    - Backend API: [http://localhost:5000/api](http://localhost:5000/api)
 
+### Full Containerized Stack (Docker Compose)
+To run the full stack (Nginx + React build + Express/Socket.io + PostgreSQL + Redis) locally via Docker Compose:
+```bash
+# Build and start all services
+docker compose up --build -d
+
+# Apply migrations and seed problems inside the backend container
+docker compose exec backend npm run migrate
+docker compose exec backend npm run seed
+```
+Access the containerized application via Nginx at [http://localhost:8080](http://localhost:8080) (proxies `/api/` and `/socket.io/` to `backend:5000`).
+
 ---
 
 ## Automated Testing & Verification
@@ -188,7 +221,7 @@ npm --prefix frontend run build
 
 ### Test Suite Status
 - **Test Suites:** 19 passed, 19 total
-- **Tests:** 170 passed, 170 total
+- **Tests:** 179 passed, 179 total
 - **Handles:** 0 open handles (clean teardown across database pools, Redis clients, and polling timers)
 - **Key Suites:**
   - `auth.test.js` - JWT authentication, bcrypt password hashing, HTTP-only cookies
