@@ -5,10 +5,14 @@ let socket = null;
 
 export const getSocket = () => {
   if (!socket) {
-    // Extract base domain from API_BASE_URL (e.g. 'http://localhost:5000/api' -> 'http://localhost:5000')
-    const socketUrl = API_BASE_URL.replace(/\/api$/, '');
-    
-    socket = io(socketUrl, {
+    // Prefer explicit VITE_SOCKET_URL when set (ignoring empty or root '/');
+    // otherwise strip trailing '/api' from API_BASE_URL so '/api' becomes same-origin.
+    const envSocketUrl = (import.meta.env.VITE_SOCKET_URL || '').trim().replace(/\/+$/, '');
+    const derivedSocketUrl = API_BASE_URL.replace(/\/api\/?$/, '').replace(/\/+$/, '');
+    const targetUrl = envSocketUrl || derivedSocketUrl;
+
+    socket = io(targetUrl || undefined, {
+      path: '/socket.io',
       withCredentials: true,
       autoConnect: false, // We'll connect manually when entering the workspace
     });
