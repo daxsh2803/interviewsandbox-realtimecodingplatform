@@ -46,7 +46,7 @@ const reportController = require('../controllers/reportController');
 // Report & History APIs
 router.get('/:id/report', requireParticipant, reportController.getInterviewReport);
 router.get('/:id/history', requireParticipant, reportController.getInterviewReport); // Alias for now
-router.get('/:id/submissions', requireParticipant, reportController.getSubmissions);
+router.get('/:id/submissions', requireParticipant, submissionController.getSubmissions);
 router.get('/:id/snapshots', requireParticipant, reportController.getSnapshots);
 
 // Interviewer Notes APIs

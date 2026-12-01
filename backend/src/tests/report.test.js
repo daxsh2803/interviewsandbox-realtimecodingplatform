@@ -73,17 +73,38 @@ describe('Report and History API', () => {
   });
 
   describe('GET /api/interviews/:id/submissions', () => {
-    it('should filter candidate submissions and hide sensitive data with default pagination', async () => {
+    it('should filter candidate submissions and mask hidden test cases with default pagination', async () => {
       db.query
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ role: 'CANDIDATE' }] }) // Participant check
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ count: '1' }] }) // Count query
         .mockResolvedValueOnce({ rowCount: 1, rows: [
-          { id: 'sub-1', problem_id: 'prob-1', language: 'python', status: 'Accepted', created_at: '2026-09-26T00:00:00Z', user_id: 'candidate-1' }
+          {
+            id: 'sub-1',
+            problem_id: 'prob-1',
+            language: 'python',
+            status: 'Accepted',
+            source_code: 'print("Hello")',
+            created_at: '2026-09-26T00:00:00Z',
+            user_id: 'candidate-1',
+            passed_count: '1',
+            total_count: '1'
+          }
         ] }) // Submissions query
-        .mockResolvedValueOnce({ rowCount: 1, rows: [{ source_code: 'print("Hello")' }] }) // Source code query for their own submission
         .mockResolvedValueOnce({ rowCount: 1, rows: [
-          { id: 'res-1', status: 'Accepted', execution_time_ms: 10, memory_bytes: 100, is_hidden: true, input: 'hidden_in', expected_output: 'hidden_out', stdout: 'hidden_out' }
-        ] }); // Results query - Note: actual query won't return input/expected_output/stdout for candidate because of isInterviewer check, but let's assume it returned all columns and we filter
+          {
+            id: 'res-1',
+            submission_id: 'sub-1',
+            test_case_id: 'tc-1',
+            status: 'Accepted',
+            execution_time_ms: 10,
+            memory_bytes: 100,
+            is_hidden: true,
+            input: 'hidden_in',
+            expected_output: 'hidden_out',
+            stdout: 'hidden_out',
+            stderr: 'hidden_err'
+          }
+        ] }); // Results query
 
       const res = await request(app)
         .get(`/api/interviews/${interviewId}/submissions`)
@@ -97,25 +118,63 @@ describe('Report and History API', () => {
 
       const sub = res.body.submissions[0];
       expect(sub.source_code).toBe('print("Hello")');
+      expect(sub.passed_count).toBe(1);
+      expect(sub.total_count).toBe(1);
 
       const result = sub.results[0];
       expect(result.status).toBe('Accepted');
-      expect(result.input).toBeUndefined(); // Sensitive data hidden
-      expect(result.expected_output).toBeUndefined();
-      expect(result.stdout).toBeUndefined();
+      expect(result.isHidden).toBe(true);
+      expect(result.input).toBeNull(); // Hidden data strictly masked
+      expect(result.expectedOutput).toBeNull();
+      expect(result.actualOutput).toBeNull();
+      expect(result.stderr).toBeNull();
     });
 
-    it('should allow interviewer to see all submissions with full details', async () => {
+    it('should allow interviewer to see all submissions with sample details while masking hidden test cases', async () => {
       db.query
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ role: 'INTERVIEWER' }] }) // Participant check
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ count: '1' }] }) // Count query
         .mockResolvedValueOnce({ rowCount: 1, rows: [
-          { id: 'sub-1', problem_id: 'prob-1', language: 'python', status: 'Wrong Answer', created_at: '2026-09-26T00:00:00Z', user_id: 'candidate-1' }
+          {
+            id: 'sub-1',
+            problem_id: 'prob-1',
+            language: 'python',
+            status: 'Wrong Answer',
+            source_code: 'print("WA")',
+            created_at: '2026-09-26T00:00:00Z',
+            user_id: 'candidate-1',
+            passed_count: '1',
+            total_count: '2'
+          }
         ] }) // Submissions query
-        .mockResolvedValueOnce({ rowCount: 1, rows: [{ source_code: 'print("WA")' }] }) // Source code
-        .mockResolvedValueOnce({ rowCount: 1, rows: [
-          { id: 'res-1', status: 'Wrong Answer', execution_time_ms: 10, memory_bytes: 100, is_hidden: true, input: 'hidden_in', expected_output: 'hidden_out', stdout: 'WA', stderr: '' }
-        ] }); // Results
+        .mockResolvedValueOnce({ rowCount: 2, rows: [
+          {
+            id: 'res-sample',
+            submission_id: 'sub-1',
+            test_case_id: 'tc-sample',
+            status: 'Wrong Answer',
+            execution_time_ms: 10,
+            memory_bytes: 100,
+            is_hidden: false,
+            input: 'sample_in',
+            expected_output: 'sample_out',
+            stdout: 'WA',
+            stderr: ''
+          },
+          {
+            id: 'res-hidden',
+            submission_id: 'sub-1',
+            test_case_id: 'tc-hidden',
+            status: 'Accepted',
+            execution_time_ms: 12,
+            memory_bytes: 128,
+            is_hidden: true,
+            input: 'hidden_in',
+            expected_output: 'hidden_out',
+            stdout: 'hidden_out',
+            stderr: null
+          }
+        ] }); // Results query
 
       const res = await request(app)
         .get(`/api/interviews/${interviewId}/submissions?page=2&limit=5`)
@@ -124,10 +183,22 @@ describe('Report and History API', () => {
       expect(res.status).toBe(200);
       expect(res.body.pagination.page).toBe(2);
       expect(res.body.pagination.limit).toBe(5);
+
       const sub = res.body.submissions[0];
-      const result = sub.results[0];
-      expect(result.input).toBe('hidden_in');
-      expect(result.stdout).toBe('WA');
+      expect(sub.results).toHaveLength(2);
+
+      const sampleResult = sub.results[0];
+      expect(sampleResult.isHidden).toBe(false);
+      expect(sampleResult.input).toBe('sample_in');
+      expect(sampleResult.expectedOutput).toBe('sample_out');
+      expect(sampleResult.actualOutput).toBe('WA');
+
+      const hiddenResult = sub.results[1];
+      expect(hiddenResult.isHidden).toBe(true);
+      expect(hiddenResult.input).toBeNull();
+      expect(hiddenResult.expectedOutput).toBeNull();
+      expect(hiddenResult.actualOutput).toBeNull();
+      expect(hiddenResult.stderr).toBeNull();
     });
   });
 

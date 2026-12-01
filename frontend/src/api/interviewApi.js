@@ -57,8 +57,9 @@ export const interviewApi = {
     return apiClient(`/interviews/${id}/report`);
   },
 
-  getSubmissions: async (id) => {
-    return apiClient(`/interviews/${id}/submissions`);
+  getSubmissions: async (id, problemId) => {
+    const query = problemId ? `?problemId=${encodeURIComponent(problemId)}` : '';
+    return apiClient(`/interviews/${id}/submissions${query}`);
   },
 
   getSnapshots: async (id) => {

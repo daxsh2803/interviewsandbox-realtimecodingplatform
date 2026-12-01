@@ -8,43 +8,71 @@ const normalizeOutput = (str) => {
   return str.replace(/\r\n/g, '\n').trimEnd();
 };
 
+const formatSubmissionResult = (row, idx) => {
+  const isHidden = Boolean(row.is_hidden);
+  return {
+    id: row.id,
+    testCaseId: row.test_case_id,
+    index: idx + 1,
+    status: row.status,
+    isHidden,
+    executionTimeMs: row.execution_time_ms ?? null,
+    memoryBytes: row.memory_bytes ?? null,
+    input: isHidden ? null : (row.input ?? null),
+    expectedOutput: isHidden ? null : (row.expected_output ?? null),
+    actualOutput: isHidden ? null : (row.stdout ?? null),
+    stderr: isHidden ? null : (row.stderr ?? null),
+  };
+};
+
 const evaluateTestCases = async (submissionId, interviewId) => {
-  // Check if all test cases have completed
+  // Fetch all test case results in deterministic order
   const results = await db.query(
-    `SELECT sr.id, sr.status, sr.stdout, sr.stderr, tc.expected_output
+    `SELECT sr.id, sr.test_case_id, sr.status, sr.stdout, sr.stderr,
+            sr.execution_time_ms, sr.memory_bytes,
+            tc.input, tc.expected_output, tc.is_hidden
      FROM submission_results sr
      JOIN test_cases tc ON sr.test_case_id = tc.id
-     WHERE sr.submission_id = $1`,
+     WHERE sr.submission_id = $1
+     ORDER BY tc.created_at ASC, sr.id ASC`,
     [submissionId]
   );
 
   if (results.rowCount === 0) return;
 
-  const hasProcessing = results.rows.some(r => r.status === 'Processing');
-  if (hasProcessing) return; // Wait for others to finish
-
-  // All complete, compute final status
-  let finalStatus = 'Accepted';
+  let hasProcessing = false;
   let hasWA = false;
   let hasCE = false;
   let hasRE = false;
   let hasTLE = false;
   let hasIE = false;
-
   let passedCount = 0;
 
   for (const r of results.rows) {
-    if (r.status === 'Compilation Error') hasCE = true;
-    else if (r.status === 'Internal Error') hasIE = true;
-    else if (r.status === 'Time Limit Exceeded') hasTLE = true;
-    else if (r.status === 'Runtime Error') hasRE = true;
-    else if (r.status === 'Accepted' || r.status === 'Wrong Answer') {
+    if (r.status === 'Processing') {
+      hasProcessing = true;
+    } else if (r.status === 'Compilation Error') {
+      hasCE = true;
+    } else if (r.status === 'Internal Error') {
+      hasIE = true;
+    } else if (r.status === 'Time Limit Exceeded') {
+      hasTLE = true;
+    } else if (r.status === 'Runtime Error') {
+      hasRE = true;
+    } else if (r.status === 'Accepted' || r.status === 'Wrong Answer') {
       const actual = normalizeOutput(r.stdout);
       const expected = normalizeOutput(r.expected_output);
       if (actual !== expected) {
         hasWA = true;
-        await db.query(`UPDATE submission_results SET status = 'Wrong Answer' WHERE id = $1`, [r.id]);
+        if (r.status !== 'Wrong Answer') {
+          await db.query(`UPDATE submission_results SET status = 'Wrong Answer' WHERE id = $1`, [r.id]);
+          r.status = 'Wrong Answer';
+        }
       } else {
+        if (r.status !== 'Accepted') {
+          await db.query(`UPDATE submission_results SET status = 'Accepted' WHERE id = $1`, [r.id]);
+          r.status = 'Accepted';
+        }
         passedCount++;
       }
     } else {
@@ -52,6 +80,23 @@ const evaluateTestCases = async (submissionId, interviewId) => {
     }
   }
 
+  const formattedResults = results.rows.map((row, idx) => formatSubmissionResult(row, idx));
+  const io = getSocketIo();
+
+  if (hasProcessing) {
+    if (io) {
+      io.to(`interview:${interviewId}`).emit('submission:updated', {
+        submissionId,
+        status: 'Processing',
+        passedCount,
+        totalCount: results.rowCount,
+        results: formattedResults
+      });
+    }
+    return;
+  }
+
+  let finalStatus = 'Accepted';
   if (hasIE) finalStatus = 'Internal Error';
   else if (hasCE) finalStatus = 'Compilation Error';
   else if (hasTLE) finalStatus = 'Time Limit Exceeded';
@@ -61,16 +106,21 @@ const evaluateTestCases = async (submissionId, interviewId) => {
   else finalStatus = 'Wrong Answer'; // Fallback if unexpected
 
   // Update submission row
-  await db.query(`UPDATE submissions SET status = $1 WHERE id = $2`, [finalStatus, submissionId]);
+  const subUpdateRes = await db.query(
+    `UPDATE submissions SET status = $1 WHERE id = $2 RETURNING problem_id`,
+    [finalStatus, submissionId]
+  );
+  const problemId = subUpdateRes.rows?.[0]?.problem_id || null;
 
   // Broadcast the final result
-  const io = getSocketIo();
   if (io) {
     io.to(`interview:${interviewId}`).emit('submission:updated', {
       submissionId,
+      problemId,
       status: finalStatus,
       passedCount,
-      totalCount: results.rowCount
+      totalCount: results.rowCount,
+      results: formattedResults
     });
     io.to(`interview:${interviewId}`).emit('interview:activity', {
       type: 'submission_completed',
@@ -113,7 +163,10 @@ exports.submitCode = async (req, res, next) => {
       return res.status(403).json({ error: 'Interview is no longer active.' });
     }
 
-    const testCasesRes = await db.query('SELECT id, input FROM test_cases WHERE problem_id = $1', [problemId]);
+    const testCasesRes = await db.query(
+      'SELECT id, input FROM test_cases WHERE problem_id = $1 ORDER BY created_at ASC, id ASC',
+      [problemId]
+    );
     if (testCasesRes.rowCount === 0) {
       // If no test cases, we could just accept it or error out
       return res.status(400).json({ error: 'No test cases defined for this problem.' });
@@ -294,5 +347,120 @@ exports.submissionCallback = async (req, res, next) => {
   }
 };
 
+exports.getSubmissions = async (req, res, next) => {
+  try {
+    const interviewId = req.params.id || req.params.interviewId;
+    const userId = req.user.userId;
+
+    const role = req.interviewRole;
+    if (!role) {
+      return res.status(403).json({ error: 'Not authorized for this interview.' });
+    }
+    const isInterviewer = role === 'INTERVIEWER';
+
+    let { page = 1, limit = 50, problemId } = req.query;
+    page = Math.max(1, parseInt(page, 10) || 1);
+    limit = Math.max(1, Math.min(100, parseInt(limit, 10) || 50));
+    const offset = (page - 1) * limit;
+
+    const conditions = ['s.interview_id = $1'];
+    const params = [interviewId];
+
+    if (!isInterviewer) {
+      params.push(userId);
+      conditions.push(`s.user_id = $${params.length}`);
+    }
+
+    if (problemId) {
+      params.push(problemId);
+      conditions.push(`s.problem_id = $${params.length}`);
+    }
+
+    const whereClause = conditions.join(' AND ');
+
+    const countQuery = `SELECT COUNT(*) FROM submissions s WHERE ${whereClause}`;
+    const countRes = await db.query(countQuery, params);
+    const total = parseInt(countRes.rows[0].count, 10);
+
+    const query = `
+      SELECT s.id, s.problem_id, s.user_id, s.language, s.status, s.source_code, s.created_at,
+             (SELECT COUNT(*) FROM submission_results sr WHERE sr.submission_id = s.id) as total_count,
+             (SELECT COUNT(*) FROM submission_results sr WHERE sr.submission_id = s.id AND sr.status = 'Accepted') as passed_count
+      FROM submissions s
+      WHERE ${whereClause}
+      ORDER BY s.created_at DESC
+      LIMIT $${params.length + 1} OFFSET $${params.length + 2}
+    `;
+
+    const submissionsRes = await db.query(query, [...params, limit, offset]);
+    const submissionRows = submissionsRes.rows;
+
+    const resultsBySubId = new Map();
+    if (submissionRows.length > 0) {
+      const submissionIds = submissionRows.map(s => s.id);
+      const resultsRes = await db.query(
+        `SELECT sr.id, sr.submission_id, sr.test_case_id, sr.status, sr.stdout, sr.stderr,
+                sr.execution_time_ms, sr.memory_bytes,
+                tc.input, tc.expected_output, tc.is_hidden
+         FROM submission_results sr
+         JOIN test_cases tc ON sr.test_case_id = tc.id
+         WHERE sr.submission_id = ANY($1)
+         ORDER BY tc.created_at ASC, sr.id ASC`,
+        [submissionIds]
+      );
+
+      for (const row of resultsRes.rows) {
+        const subId = row.submission_id || (submissionIds.length === 1 ? submissionIds[0] : null);
+        if (!subId) continue;
+        if (!resultsBySubId.has(subId)) {
+          resultsBySubId.set(subId, []);
+        }
+        resultsBySubId.get(subId).push(row);
+      }
+    }
+
+    const submissions = submissionRows.map(sub => {
+      const rawResults = resultsBySubId.get(sub.id) || [];
+      const formattedResults = rawResults.map((row, idx) => formatSubmissionResult(row, idx));
+      const totalCount = sub.total_count !== undefined
+        ? parseInt(sub.total_count, 10)
+        : (sub.total_tests !== undefined ? parseInt(sub.total_tests, 10) : formattedResults.length);
+      const passedCount = sub.passed_count !== undefined
+        ? parseInt(sub.passed_count, 10)
+        : (sub.passed_tests !== undefined
+            ? parseInt(sub.passed_tests, 10)
+            : formattedResults.filter(r => r.status === 'Accepted').length);
+
+      return {
+        id: sub.id,
+        problem_id: sub.problem_id,
+        user_id: sub.user_id,
+        language: sub.language,
+        status: sub.status,
+        passed_count: passedCount,
+        total_count: totalCount,
+        passed_tests: passedCount,
+        total_tests: totalCount,
+        source_code: sub.source_code,
+        created_at: sub.created_at,
+        results: formattedResults
+      };
+    });
+
+    res.json({
+      submissions,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit)
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.processSubmissionResult = processSubmissionResult;
 exports.evaluateTestCases = evaluateTestCases;
+exports.formatSubmissionResult = formatSubmissionResult;

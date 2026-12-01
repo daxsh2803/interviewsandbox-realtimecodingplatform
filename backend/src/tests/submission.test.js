@@ -6,11 +6,12 @@ const jwt = require('jsonwebtoken');
 const config = require('../config');
 
 jest.mock('../services/judge0Client');
+const mockIo = {
+  to: jest.fn().mockReturnThis(),
+  emit: jest.fn()
+};
 jest.mock('../socket', () => ({
-  getSocketIo: jest.fn(() => ({
-    to: jest.fn().mockReturnThis(),
-    emit: jest.fn()
-  }))
+  getSocketIo: jest.fn(() => mockIo)
 }));
 
 describe('Submission API', () => {
@@ -396,5 +397,203 @@ expect(dbSubRes.rows[0].status).toBe('Wrong Answer'); // Changed from Accepted
 
     const subFinal = await db.query('SELECT status FROM submissions WHERE id = $1', [submissionId]);
     expect(subFinal.rows[0].status).toBe('Accepted');
+  });
+
+  describe('Per-Test-Case Breakdown, Hidden Masking & Submissions History', () => {
+    it('should emit ordered results in submission:updated and mask hidden test cases', async () => {
+      judge0Client.mapJudge0Status.mockImplementation(id => (id === 3 ? 'Accepted' : 'Wrong Answer'));
+
+      const tcSample = await db.query(
+        "INSERT INTO test_cases (problem_id, input, expected_output, is_hidden, created_at) VALUES ($1, 'sample_in', 'sample_out', false, NOW() - INTERVAL '10 seconds') RETURNING id",
+        [problem.id]
+      );
+      const tcHidden = await db.query(
+        "INSERT INTO test_cases (problem_id, input, expected_output, is_hidden, created_at) VALUES ($1, 'secret_in', 'secret_out', true, NOW() - INTERVAL '5 seconds') RETURNING id",
+        [problem.id]
+      );
+
+      const subRes = await db.query(
+        `INSERT INTO submissions (interview_id, user_id, problem_id, language, source_code, status)
+         VALUES ($1, $2, $3, 'javascript', 'solve()', 'Processing') RETURNING id`,
+        [interview.id, user.id, problem.id]
+      );
+      const subId = subRes.rows[0].id;
+
+      await db.query(
+        `INSERT INTO submission_results (submission_id, test_case_id, status, judge0_token)
+         VALUES ($1, $2, 'Processing', 'tok-sample-1'), ($1, $3, 'Processing', 'tok-hidden-1')`,
+        [subId, tcSample.rows[0].id, tcHidden.rows[0].id]
+      );
+
+      // Sample fails
+      await request(app)
+        .put('/api/executions/judge0/callback?type=submission')
+        .set('x-judge0-callback-secret', config.judge0.callbackSecret)
+        .send({ token: 'tok-sample-1', status: { id: 3 }, stdout: 'wrong_sample\n', stderr: 'warn', time: '0.012', memory: 2048 });
+
+      // Hidden passes
+      await request(app)
+        .put('/api/executions/judge0/callback?type=submission')
+        .set('x-judge0-callback-secret', config.judge0.callbackSecret)
+        .send({ token: 'tok-hidden-1', status: { id: 3 }, stdout: 'secret_out\n', stderr: 'secret_err', time: '0.025', memory: 4096 });
+
+      const updateCalls = mockIo.emit.mock.calls.filter(c => c[0] === 'submission:updated');
+      const finalCall = updateCalls[updateCalls.length - 1][1];
+
+      expect(finalCall.submissionId).toBe(subId);
+      expect(finalCall.status).toBe('Wrong Answer');
+      expect(finalCall.passedCount).toBe(1);
+      expect(finalCall.totalCount).toBe(2);
+      expect(finalCall.results).toHaveLength(2);
+
+      // Ordered deterministically: sample first (index 1), hidden second (index 2)
+      const [sampleResult, hiddenResult] = finalCall.results;
+      expect(sampleResult).toMatchObject({
+        testCaseId: tcSample.rows[0].id,
+        index: 1,
+        status: 'Wrong Answer',
+        isHidden: false,
+        executionTimeMs: 12,
+        memoryBytes: 2048,
+        input: 'sample_in',
+        expectedOutput: 'sample_out',
+        actualOutput: 'wrong_sample\n',
+        stderr: 'warn'
+      });
+
+      expect(hiddenResult).toEqual({
+        id: expect.any(String),
+        testCaseId: tcHidden.rows[0].id,
+        index: 2,
+        status: 'Accepted',
+        isHidden: true,
+        executionTimeMs: 25,
+        memoryBytes: 4096,
+        input: null,
+        expectedOutput: null,
+        actualOutput: null,
+        stderr: null
+      });
+    });
+
+    it('should return newest-first submissions filtered by problemId with strict hidden masking', async () => {
+      const otherProbRes = await db.query(
+        "INSERT INTO problems (title, description, difficulty) VALUES ('Other Prob', 'Desc 2', 'MEDIUM') RETURNING id"
+      );
+      const otherProblem = otherProbRes.rows[0];
+      await db.query(
+        'INSERT INTO interview_problems (interview_id, problem_id) VALUES ($1, $2)',
+        [interview.id, otherProblem.id]
+      );
+
+      const tcSample = await db.query(
+        "INSERT INTO test_cases (problem_id, input, expected_output, is_hidden, created_at) VALUES ($1, 'vis_in', 'vis_out', false, NOW() - INTERVAL '10 seconds') RETURNING id",
+        [otherProblem.id]
+      );
+      const tcHidden = await db.query(
+        "INSERT INTO test_cases (problem_id, input, expected_output, is_hidden, created_at) VALUES ($1, 'hid_in', 'hid_out', true, NOW() - INTERVAL '5 seconds') RETURNING id",
+        [otherProblem.id]
+      );
+
+      const olderSub = await db.query(
+        `INSERT INTO submissions (interview_id, user_id, problem_id, language, source_code, status, created_at)
+         VALUES ($1, $2, $3, 'python', 'print(1)', 'Wrong Answer', NOW() - INTERVAL '2 minutes') RETURNING id`,
+        [interview.id, user.id, otherProblem.id]
+      );
+      const newerSub = await db.query(
+        `INSERT INTO submissions (interview_id, user_id, problem_id, language, source_code, status, created_at)
+         VALUES ($1, $2, $3, 'javascript', 'console.log(2)', 'Accepted', NOW() - INTERVAL '1 minute') RETURNING id`,
+        [interview.id, user.id, otherProblem.id]
+      );
+
+      await db.query(
+        `INSERT INTO submission_results (submission_id, test_case_id, status, stdout, stderr, execution_time_ms, memory_bytes)
+         VALUES ($1, $2, 'Accepted', 'vis_out', NULL, 15, 512), ($1, $3, 'Accepted', 'hid_out', 'hid_err', 20, 1024)`,
+        [newerSub.rows[0].id, tcSample.rows[0].id, tcHidden.rows[0].id]
+      );
+      await db.query(
+        `INSERT INTO submission_results (submission_id, test_case_id, status, stdout, execution_time_ms, memory_bytes)
+         VALUES ($1, $2, 'Wrong Answer', 'bad', 10, 500), ($1, $3, 'Wrong Answer', 'bad_hid', 11, 510)`,
+        [olderSub.rows[0].id, tcSample.rows[0].id, tcHidden.rows[0].id]
+      );
+
+      // Query filtered by problemId (as candidate)
+      const res = await request(app)
+        .get(`/api/interviews/${interview.id}/submissions?problemId=${otherProblem.id}`)
+        .set('Cookie', `auth_token=${token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.submissions).toHaveLength(2);
+
+      // Newest-first ordering
+      expect(res.body.submissions[0].id).toBe(newerSub.rows[0].id);
+      expect(res.body.submissions[1].id).toBe(olderSub.rows[0].id);
+
+      const first = res.body.submissions[0];
+      expect(first).toMatchObject({
+        id: newerSub.rows[0].id,
+        problem_id: otherProblem.id,
+        user_id: user.id,
+        language: 'javascript',
+        status: 'Accepted',
+        passed_count: 2,
+        total_count: 2,
+        source_code: 'console.log(2)'
+      });
+      expect(first.created_at).toBeDefined();
+      expect(first.results).toHaveLength(2);
+
+      expect(first.results[0]).toMatchObject({
+        testCaseId: tcSample.rows[0].id,
+        index: 1,
+        status: 'Accepted',
+        isHidden: false,
+        input: 'vis_in',
+        expectedOutput: 'vis_out',
+        actualOutput: 'vis_out',
+        stderr: null
+      });
+
+      expect(first.results[1]).toEqual({
+        id: expect.any(String),
+        testCaseId: tcHidden.rows[0].id,
+        index: 2,
+        status: 'Accepted',
+        isHidden: true,
+        executionTimeMs: 20,
+        memoryBytes: 1024,
+        input: null,
+        expectedOutput: null,
+        actualOutput: null,
+        stderr: null
+      });
+
+      // Verify interviewer ALSO gets strict hidden masking on GET /submissions
+      const intUserRes = await db.query(
+        "INSERT INTO users (email, password_hash, name) VALUES ('sub_interviewer@test.com', 'hash', 'Interviewer') RETURNING id, email"
+      );
+      const intUser = intUserRes.rows[0];
+      const intToken = jwt.sign({ userId: intUser.id, email: intUser.email }, config.jwtSecret, { expiresIn: '1h' });
+      await db.query(
+        "INSERT INTO interview_participants (interview_id, user_id, role) VALUES ($1, $2, 'INTERVIEWER')",
+        [interview.id, intUser.id]
+      );
+
+      const intRes = await request(app)
+        .get(`/api/interviews/${interview.id}/submissions?problemId=${otherProblem.id}`)
+        .set('Cookie', `auth_token=${intToken}`);
+
+      expect(intRes.status).toBe(200);
+      expect(intRes.body.submissions[0].results[0].input).toBe('vis_in');
+      expect(intRes.body.submissions[0].results[1]).toMatchObject({
+        isHidden: true,
+        input: null,
+        expectedOutput: null,
+        actualOutput: null,
+        stderr: null
+      });
+
+      await db.query('DELETE FROM problems WHERE id = $1', [otherProblem.id]);
+    });
   });
 });
