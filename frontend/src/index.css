@@ -436,3 +436,25 @@ a:hover {
   color: var(--text-main);
   white-space: nowrap;
 }
+
+/* Interviewer Controls Bar */
+.interviewer-controls-bar {
+  padding: 0.45rem 1rem;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.interviewer-controls-bar button,
+.interviewer-controls-bar .btn {
+  width: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.78rem;
+  border-radius: 6px;
+}

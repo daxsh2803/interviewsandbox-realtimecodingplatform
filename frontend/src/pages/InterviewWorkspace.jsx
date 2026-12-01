@@ -7,6 +7,8 @@ import { WorkspaceHeader } from '../components/WorkspaceHeader';
 import { ProblemPanel } from '../components/ProblemPanel';
 import { CodeEditor } from '../components/CodeEditor';
 import { ExecutionPanel } from '../components/ExecutionPanel';
+import { InviteParticipantModal } from '../components/InviteParticipantModal';
+import { InterviewerNotesDrawer } from '../components/InterviewerNotesDrawer';
 import { useYjsProvider } from '../api/useYjsProvider';
 import { useAuth } from '../context/AuthContext';
 
@@ -21,6 +23,8 @@ export const InterviewWorkspace = () => {
   const [userRole, setUserRole] = useState(null);
   const [editorLocked, setEditorLocked] = useState(false);
   const [activities, setActivities] = useState([]);
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [showNotesDrawer, setShowNotesDrawer] = useState(false);
   
   // Socket and Presence state
   const [socketStatus, setSocketStatus] = useState('Disconnected');
@@ -218,6 +222,17 @@ export const InterviewWorkspace = () => {
     }
   };
 
+  const refreshInterviewParticipants = async () => {
+    try {
+      const data = await interviewApi.getInterviewById(id);
+      if (data?.interview) {
+        setInterview(data.interview);
+      }
+    } catch (err) {
+      console.error('Failed to refresh interview:', err);
+    }
+  };
+
   if (loading) {
     return (
       <div className="loader-container">
@@ -252,26 +267,126 @@ export const InterviewWorkspace = () => {
       />
       
       {userRole === 'INTERVIEWER' && (
-        <div style={{ padding: '0.5rem 1rem', background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)', display: 'flex', gap: '1rem', alignItems: 'center' }}>
-          <strong>Interviewer Controls:</strong>
-          {interview.status === 'SCHEDULED' && (
-            <button className="btn btn-success" onClick={() => updateStatus('IN_PROGRESS')} style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem' }}>Start Interview</button>
-          )}
-          {interview.status === 'IN_PROGRESS' && (
-            <button className="btn btn-error" onClick={() => updateStatus('COMPLETED')} style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem' }}>End Interview</button>
-          )}
-          <button 
-            className={`btn ${editorLocked ? 'btn-success' : 'btn-primary'}`} 
+        <div className="interviewer-controls-bar">
+          <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginRight: '0.25rem' }}>
+            Controls
+          </span>
+
+          <button
+            type="button"
+            onClick={() => setShowInviteModal(true)}
+            style={{
+              border: '1px solid var(--border-color)',
+              backgroundColor: 'rgba(255, 255, 255, 0.05)',
+              color: 'var(--text-main)',
+              cursor: 'pointer'
+            }}
+          >
+            + Invite
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowNotesDrawer(prev => !prev)}
+            style={{
+              border: '1px solid',
+              borderColor: showNotesDrawer ? 'var(--primary, #6366f1)' : 'var(--border-color)',
+              backgroundColor: showNotesDrawer ? 'rgba(99, 102, 241, 0.18)' : 'rgba(255, 255, 255, 0.05)',
+              color: showNotesDrawer ? '#a5b4fc' : 'var(--text-main)',
+              cursor: 'pointer'
+            }}
+          >
+            Notes
+          </button>
+
+          <button
+            type="button"
+            className={`btn ${editorLocked ? 'btn-primary' : ''}`}
             onClick={toggleLock}
             disabled={isCompleted}
-            style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem' }}
+            style={{
+              border: '1px solid',
+              borderColor: editorLocked ? 'rgba(251, 191, 36, 0.45)' : 'var(--border-color)',
+              backgroundColor: editorLocked ? 'rgba(251, 191, 36, 0.15)' : 'rgba(255, 255, 255, 0.05)',
+              color: editorLocked ? '#fbbf24' : 'var(--text-main)',
+              cursor: isCompleted ? 'not-allowed' : 'pointer'
+            }}
           >
             {editorLocked ? 'Unlock Editor' : 'Lock Editor'}
           </button>
-          <div style={{ marginLeft: 'auto', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-            Activity Events: {activities.length > 0 ? `${activities[0].type} at ${new Date(activities[0].timestamp).toLocaleTimeString()}` : 'None'}
+
+          {interview.status === 'SCHEDULED' && (
+            <button
+              type="button"
+              onClick={() => updateStatus('IN_PROGRESS')}
+              style={{
+                border: '1px solid rgba(34, 197, 94, 0.4)',
+                backgroundColor: 'rgba(34, 197, 94, 0.18)',
+                color: '#4ade80',
+                cursor: 'pointer'
+              }}
+            >
+              Start Interview
+            </button>
+          )}
+
+          {interview.status === 'IN_PROGRESS' && (
+            <button
+              type="button"
+              onClick={() => updateStatus('COMPLETED')}
+              style={{
+                border: '1px solid rgba(239, 68, 68, 0.45)',
+                backgroundColor: 'rgba(239, 68, 68, 0.18)',
+                color: '#f87171',
+                cursor: 'pointer'
+              }}
+            >
+              End Interview
+            </button>
+          )}
+
+          {isCompleted && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => navigate(`/interviews/${id}/report`)}
+            >
+              View Report
+            </button>
+          )}
+
+          <div
+            style={{
+              marginLeft: 'auto',
+              fontSize: '0.78rem',
+              color: 'var(--text-muted)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis'
+            }}
+          >
+            {activities.length > 0
+              ? `Latest: ${activities[0].type} (${new Date(activities[0].timestamp).toLocaleTimeString()})`
+              : 'No recent activity'}
           </div>
         </div>
+      )}
+
+      {userRole === 'INTERVIEWER' && (
+        <>
+          <InviteParticipantModal
+            isOpen={showInviteModal}
+            onClose={() => setShowInviteModal(false)}
+            interviewId={id}
+            participants={interview?.participants || []}
+            isCompleted={isCompleted}
+            onParticipantAdded={refreshInterviewParticipants}
+          />
+          <InterviewerNotesDrawer
+            isOpen={showNotesDrawer}
+            onClose={() => setShowNotesDrawer(false)}
+            interviewId={id}
+          />
+        </>
       )}
 
       {isCompleted && (

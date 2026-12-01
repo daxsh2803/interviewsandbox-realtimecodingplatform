@@ -115,13 +115,16 @@ exports.getInterviewById = async (req, res, next) => {
 exports.addParticipant = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { user_id, role } = req.body;
+    const { user_id, userId: bodyUserId, email, role: rawRole } = req.body;
+    const targetUserId = user_id || bodyUserId;
+    const normalizedEmail = typeof email === 'string' ? email.trim() : '';
+    const role = rawRole === undefined ? (normalizedEmail ? 'CANDIDATE' : undefined) : rawRole;
 
-    if (!user_id || !role) {
-      return res.status(400).json({ error: 'user_id and role are required' });
+    if (!targetUserId && !normalizedEmail) {
+      return res.status(400).json({ error: 'user_id or email is required' });
     }
 
-    if (!['INTERVIEWER', 'CANDIDATE'].includes(role)) {
+    if (!role || !['INTERVIEWER', 'CANDIDATE'].includes(role)) {
       return res.status(400).json({ error: 'Role must be INTERVIEWER or CANDIDATE' });
     }
 
@@ -133,27 +136,54 @@ exports.addParticipant = async (req, res, next) => {
       return res.status(400).json({ error: 'Cannot modify a completed or cancelled interview' });
     }
 
-    const userResult = await db.query('SELECT id FROM users WHERE id = $1', [user_id]);
-
-    if (userResult.rows.length === 0) {
-      return res.status(404).json({ error: 'User not found' });
+    let userResult;
+    if (targetUserId) {
+      userResult = await db.query('SELECT id, name, email FROM users WHERE id = $1', [targetUserId]);
+      if (userResult.rows.length === 0) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+    } else {
+      userResult = await db.query(
+        'SELECT id, name, email FROM users WHERE LOWER(email) = LOWER($1)',
+        [normalizedEmail]
+      );
+      if (userResult.rows.length === 0) {
+        return res.status(404).json({ error: 'No account found with that email address.' });
+      }
     }
+
+    const targetUser = userResult.rows[0];
 
     const existingParticipant = await db.query(
       'SELECT role FROM interview_participants WHERE interview_id = $1 AND user_id = $2',
-      [id, user_id]
+      [id, targetUser.id]
     );
 
     if (existingParticipant.rows.length > 0) {
-      return res.status(409).json({ error: 'User is already a participant' });
+      return res.status(409).json({ error: 'User is already a participant in this interview.' });
     }
 
-    await db.query(
-      'INSERT INTO interview_participants (interview_id, user_id, role, joined_at) VALUES ($1, $2, $3, CURRENT_TIMESTAMP)',
-      [id, user_id, role]
-    );
+    try {
+      await db.query(
+        'INSERT INTO interview_participants (interview_id, user_id, role, joined_at) VALUES ($1, $2, $3, CURRENT_TIMESTAMP)',
+        [id, targetUser.id, role]
+      );
+    } catch (insertErr) {
+      if (insertErr.code === '23505') {
+        return res.status(409).json({ error: 'User is already a participant in this interview.' });
+      }
+      throw insertErr;
+    }
 
-    res.status(201).json({ message: 'Participant added successfully' });
+    res.status(201).json({
+      message: 'Participant added successfully',
+      participant: {
+        user_id: targetUser.id,
+        name: targetUser.name || null,
+        email: targetUser.email || null,
+        role
+      }
+    });
   } catch (error) {
     next(error);
   }

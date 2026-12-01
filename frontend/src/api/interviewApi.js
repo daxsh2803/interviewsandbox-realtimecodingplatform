@@ -23,6 +23,13 @@ export const interviewApi = {
     });
   },
 
+  addParticipant: async (interviewId, data) => {
+    return apiClient(`/interviews/${interviewId}/participants`, {
+      method: 'POST',
+      body: data
+    });
+  },
+
   updateStatus: async (id, status) => {
     return apiClient(`/interviews/${id}/status`, {
       method: 'PATCH',

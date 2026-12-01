@@ -162,6 +162,84 @@ describe('Interview Endpoints', () => {
 
       expect(res.status).toBe(201);
     });
+
+    it('should add participant by case-insensitive email and default role to CANDIDATE', async () => {
+      db.query.mockImplementation((queryStr, params) => {
+        if (queryStr.includes('FROM interview_participants')) {
+          if (params && params[1] === 'user-2') return Promise.resolve({ rows: [] });
+          return Promise.resolve({ rows: [{ role: 'INTERVIEWER' }] });
+        }
+        if (queryStr.includes('status FROM interviews')) return Promise.resolve({ rows: [{ status: 'IN_PROGRESS' }] });
+        if (queryStr.includes('LOWER(email) = LOWER($1)')) {
+          expect(params[0]).toBe('Candidate@Example.com');
+          return Promise.resolve({
+            rows: [{ id: 'user-2', name: 'Jane Candidate', email: 'candidate@example.com' }]
+          });
+        }
+        return Promise.resolve({ rows: [] });
+      });
+
+      const res = await authHeader(
+        request(app).post('/api/interviews/1/participants')
+      ).send({
+        email: '  Candidate@Example.com  '
+      });
+
+      expect(res.status).toBe(201);
+      expect(res.body.participant).toEqual({
+        user_id: 'user-2',
+        name: 'Jane Candidate',
+        email: 'candidate@example.com',
+        role: 'CANDIDATE'
+      });
+    });
+
+    it('should return 404 when no account exists for the invited email', async () => {
+      db.query.mockImplementation((queryStr) => {
+        if (queryStr.includes('FROM interview_participants')) {
+          return Promise.resolve({ rows: [{ role: 'INTERVIEWER' }] });
+        }
+        if (queryStr.includes('status FROM interviews')) return Promise.resolve({ rows: [{ status: 'IN_PROGRESS' }] });
+        if (queryStr.includes('LOWER(email) = LOWER($1)')) return Promise.resolve({ rows: [] });
+        return Promise.resolve({ rows: [] });
+      });
+
+      const res = await authHeader(
+        request(app).post('/api/interviews/1/participants')
+      ).send({
+        email: 'missing@example.com',
+        role: 'CANDIDATE'
+      });
+
+      expect(res.status).toBe(404);
+      expect(res.body.error).toBe('No account found with that email address.');
+    });
+
+    it('should return 409 when invited email is already a participant', async () => {
+      db.query.mockImplementation((queryStr, params) => {
+        if (queryStr.includes('FROM interview_participants')) {
+          if (params && params[1] === 'user-2') return Promise.resolve({ rows: [{ role: 'CANDIDATE' }] });
+          return Promise.resolve({ rows: [{ role: 'INTERVIEWER' }] });
+        }
+        if (queryStr.includes('status FROM interviews')) return Promise.resolve({ rows: [{ status: 'IN_PROGRESS' }] });
+        if (queryStr.includes('LOWER(email) = LOWER($1)')) {
+          return Promise.resolve({
+            rows: [{ id: 'user-2', name: 'Jane Candidate', email: 'candidate@example.com' }]
+          });
+        }
+        return Promise.resolve({ rows: [] });
+      });
+
+      const res = await authHeader(
+        request(app).post('/api/interviews/1/participants')
+      ).send({
+        email: 'candidate@example.com',
+        role: 'CANDIDATE'
+      });
+
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe('User is already a participant in this interview.');
+    });
   });
 
   describe('PATCH /api/interviews/:id/status', () => {
