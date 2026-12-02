@@ -4,6 +4,7 @@ import { MainLayout, ProtectedRoute } from '../layouts/MainLayout';
 import { Login } from '../pages/Login';
 import { Register } from '../pages/Register';
 import { Dashboard } from '../pages/Dashboard';
+import { ProblemBank } from '../pages/ProblemBank';
 import { InterviewWorkspace } from '../pages/InterviewWorkspace';
 import { InterviewReport } from '../pages/InterviewReport';
 import { useAuth } from '../context/AuthContext';
@@ -24,6 +25,14 @@ export const AppRoutes = () => {
           element={
             <ProtectedRoute>
               <Dashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/problems"
+          element={
+            <ProtectedRoute>
+              <ProblemBank />
             </ProtectedRoute>
           }
         />

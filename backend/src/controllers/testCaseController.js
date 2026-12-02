@@ -32,10 +32,17 @@ exports.getTestCases = async (req, res, next) => {
 exports.createTestCase = async (req, res, next) => {
   try {
     const { id: interviewId, problemId } = req.params;
-    const { input, expectedOutput, isHidden = true } = req.body;
+    const { input, expectedOutput, expected_output, isHidden, is_hidden } = req.body;
+    const resolvedExpectedOutput = expectedOutput !== undefined ? expectedOutput : expected_output;
+    const resolvedIsHidden = isHidden !== undefined ? Boolean(isHidden) : (is_hidden !== undefined ? Boolean(is_hidden) : true);
     const userId = req.user.userId;
 
-    if (!input || !expectedOutput) {
+    if (
+      typeof input !== 'string' ||
+      !input.trim() ||
+      typeof resolvedExpectedOutput !== 'string' ||
+      !resolvedExpectedOutput.trim()
+    ) {
       return res.status(400).json({ error: 'Input and expected output are required.' });
     }
 
@@ -75,7 +82,7 @@ exports.createTestCase = async (req, res, next) => {
       const insertRes = await client.query(
         `INSERT INTO test_cases (problem_id, input, expected_output, is_hidden)
          VALUES ($1, $2, $3, $4) RETURNING id, problem_id, input, expected_output, is_hidden, created_at`,
-        [problemId, input, expectedOutput, isHidden]
+        [problemId, input, resolvedExpectedOutput, resolvedIsHidden]
       );
 
       await client.query('COMMIT');

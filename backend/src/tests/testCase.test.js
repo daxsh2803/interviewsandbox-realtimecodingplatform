@@ -106,6 +106,28 @@ describe('Test Case API', () => {
     expect(res.status).toBe(403);
   });
 
+  it('should prevent candidate from deleting test cases', async () => {
+    const tcRes = await db.query(
+      "INSERT INTO test_cases (problem_id, input, expected_output) VALUES ($1, '7', '7') RETURNING id",
+      [problem.id]
+    );
+    const delRes = await request(app)
+      .delete(`/api/interviews/${interview.id}/problems/${problem.id}/test-cases/${tcRes.rows[0].id}`)
+      .set('Cookie', `auth_token=${tokenCandidate}`);
+
+    expect(delRes.status).toBe(403);
+  });
+
+  it('should reject whitespace-only input or expectedOutput', async () => {
+    const res = await request(app)
+      .post(`/api/interviews/${interview.id}/problems/${problem.id}/test-cases`)
+      .set('Cookie', `auth_token=${tokenInterviewer}`)
+      .send({ input: '   ', expectedOutput: '4' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Input and expected output are required.');
+  });
+
   it('should prevent non-owner interviewer from creating test case for another users problem', async () => {
     const res = await request(app)
       .post(`/api/interviews/${interview.id}/problems/${problemOther.id}/test-cases`)

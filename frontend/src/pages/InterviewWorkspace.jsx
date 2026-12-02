@@ -9,6 +9,7 @@ import { CodeEditor } from '../components/CodeEditor';
 import { ExecutionPanel } from '../components/ExecutionPanel';
 import { InviteParticipantModal } from '../components/InviteParticipantModal';
 import { InterviewerNotesDrawer } from '../components/InterviewerNotesDrawer';
+import { TestCaseManagerModal } from '../components/TestCaseManagerModal';
 import { useYjsProvider } from '../api/useYjsProvider';
 import { useAuth } from '../context/AuthContext';
 
@@ -25,6 +26,7 @@ export const InterviewWorkspace = () => {
   const [activities, setActivities] = useState([]);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [showNotesDrawer, setShowNotesDrawer] = useState(false);
+  const [showTestCasesModal, setShowTestCasesModal] = useState(false);
   
   // Socket and Presence state
   const [socketStatus, setSocketStatus] = useState('Disconnected');
@@ -301,6 +303,23 @@ export const InterviewWorkspace = () => {
 
           <button
             type="button"
+            onClick={() => setShowTestCasesModal(true)}
+            disabled={!activeProblemId}
+            title={!activeProblemId ? 'Assign or select a problem first' : 'Manage test cases for active problem'}
+            style={{
+              border: '1px solid',
+              borderColor: showTestCasesModal ? 'var(--primary, #6366f1)' : 'var(--border-color)',
+              backgroundColor: showTestCasesModal ? 'rgba(99, 102, 241, 0.18)' : 'rgba(255, 255, 255, 0.05)',
+              color: showTestCasesModal ? '#a5b4fc' : 'var(--text-main)',
+              cursor: !activeProblemId ? 'not-allowed' : 'pointer',
+              opacity: !activeProblemId ? 0.5 : 1
+            }}
+          >
+            Test Cases
+          </button>
+
+          <button
+            type="button"
             className={`btn ${editorLocked ? 'btn-primary' : ''}`}
             onClick={toggleLock}
             disabled={isCompleted}
@@ -385,6 +404,14 @@ export const InterviewWorkspace = () => {
             isOpen={showNotesDrawer}
             onClose={() => setShowNotesDrawer(false)}
             interviewId={id}
+          />
+          <TestCaseManagerModal
+            isOpen={showTestCasesModal}
+            onClose={() => setShowTestCasesModal(false)}
+            interviewId={id}
+            problem={interview?.problems?.find((p) => p.id === activeProblemId) || null}
+            isCompleted={isCompleted}
+            currentUserId={user?.id}
           />
         </>
       )}

@@ -60,6 +60,63 @@ describe('Problem Endpoints', () => {
       expect(res.status).toBe(400);
       expect(res.body.error).toBe('Difficulty must be EASY, MEDIUM, or HARD');
     });
+
+    it('should create a problem with optional starter_code without exposing driver_code', async () => {
+      const starterCode = {
+        javascript: 'function solve() {}',
+        python: 'def solve():\n    pass',
+        cpp: '   '
+      };
+      db.query.mockResolvedValueOnce({
+        rows: [{
+          id: '1',
+          title: 'Custom Problem',
+          description: 'desc',
+          difficulty: 'MEDIUM',
+          created_by: '1',
+          starter_code: {
+            javascript: 'function solve() {}',
+            python: 'def solve():\n    pass'
+          }
+        }]
+      });
+
+      const res = await authHeader(request(app).post('/api/problems'))
+        .send({
+          title: '  Custom Problem  ',
+          description: 'desc',
+          difficulty: 'MEDIUM',
+          starter_code: starterCode
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.problem.starter_code).toEqual({
+        javascript: 'function solve() {}',
+        python: 'def solve():\n    pass'
+      });
+      expect(res.body.problem.driver_code).toBeUndefined();
+      expect(db.query).toHaveBeenCalledWith(
+        expect.stringContaining('starter_code'),
+        [
+          'Custom Problem',
+          'desc',
+          'MEDIUM',
+          '1',
+          JSON.stringify({
+            javascript: 'function solve() {}',
+            python: 'def solve():\n    pass'
+          })
+        ]
+      );
+    });
+
+    it('should reject non-object starter_code', async () => {
+      const res = await authHeader(request(app).post('/api/problems'))
+        .send({ title: 'Bad', description: 'desc', difficulty: 'EASY', starter_code: 'not-an-object' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/starter_code/i);
+    });
   });
 
   describe('GET /api/problems', () => {
@@ -129,6 +186,35 @@ describe('Problem Endpoints', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.problem.title).toBe('Updated');
+    });
+
+    it('should update starter_code when provided by owner without leaking driver_code', async () => {
+      db.query.mockResolvedValueOnce({ rows: [{ created_by: '1' }] });
+      db.query.mockResolvedValueOnce({
+        rows: [{
+          id: '1',
+          title: 'Updated',
+          description: 'desc',
+          difficulty: 'HARD',
+          starter_code: { javascript: 'const x = 1;' }
+        }]
+      });
+
+      const res = await authHeader(request(app).put('/api/problems/1'))
+        .send({
+          title: 'Updated',
+          description: 'desc',
+          difficulty: 'HARD',
+          starter_code: { javascript: 'const x = 1;' }
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.problem.starter_code).toEqual({ javascript: 'const x = 1;' });
+      expect(res.body.problem.driver_code).toBeUndefined();
+      expect(db.query).toHaveBeenLastCalledWith(
+        expect.stringContaining('starter_code = $4::jsonb'),
+        ['Updated', 'desc', 'HARD', JSON.stringify({ javascript: 'const x = 1;' }), '1']
+      );
     });
 
     it('should return 403 if non-owner tries to update', async () => {

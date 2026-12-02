@@ -82,5 +82,23 @@ export const interviewApi = {
       method: 'PUT',
       body: { notes }
     });
+  },
+
+  // Test Case Management APIs (INTERVIEWER only)
+  getTestCases: async (interviewId, problemId) => {
+    return apiClient(`/interviews/${interviewId}/problems/${problemId}/test-cases`);
+  },
+
+  createTestCase: async (interviewId, problemId, data) => {
+    return apiClient(`/interviews/${interviewId}/problems/${problemId}/test-cases`, {
+      method: 'POST',
+      body: data
+    });
+  },
+
+  deleteTestCase: async (interviewId, problemId, testCaseId) => {
+    return apiClient(`/interviews/${interviewId}/problems/${problemId}/test-cases/${testCaseId}`, {
+      method: 'DELETE'
+    });
   }
 };

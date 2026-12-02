@@ -58,7 +58,37 @@ export const Dashboard = () => {
   return (
     <div className="container page-enter">
       <div style={{ padding: '2rem 0' }}>
-        <h1 style={{ marginBottom: '2rem' }}>Dashboard</h1>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: '2rem',
+            flexWrap: 'wrap',
+            gap: '1rem'
+          }}
+        >
+          <h1 style={{ margin: 0 }}>Dashboard</h1>
+          <button
+            type="button"
+            onClick={() => navigate('/problems')}
+            style={{
+              width: 'auto',
+              flex: '0 0 auto',
+              padding: '0.5rem 1rem',
+              fontSize: '0.88rem',
+              fontWeight: 500,
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border-color)',
+              backgroundColor: 'rgba(255, 255, 255, 0.06)',
+              color: 'var(--text-main)',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            Problem Bank
+          </button>
+        </div>
 
         <div className="glass-card" style={{ maxWidth: '100%', marginBottom: '2rem' }}>
           <h2>Welcome, {user.name || user.email}!</h2>
