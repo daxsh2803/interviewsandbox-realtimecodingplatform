@@ -53,46 +53,49 @@ exports.executeCode = async (req, res, next) => {
     }
 
     // Determine effective code, stdin, and sample test case usage
-    const codeWrapper = require('../services/codeWrapper');
+    const { isStandaloneCode, prepareExecutableCode } = require('../utils/codeRunner');
     let codeToExecute = sourceCode;
     let effectiveStdin = (typeof stdin === 'string' && stdin.length > 0) ? stdin : '';
     let usedSampleTestCase = false;
     let expectedOutput = null;
 
-    if (problemId && !codeWrapper.isStandaloneCode(sourceCode, language)) {
-      const probRes = await db.query('SELECT driver_code FROM problems WHERE id = $1', [problemId]);
-      if (probRes.rowCount > 0 && probRes.rows[0].driver_code) {
-        const driver = probRes.rows[0].driver_code[language.toLowerCase()];
-        if (driver) {
-          codeToExecute = codeWrapper.wrapCode({
-            sourceCode,
-            language,
-            driverCode: driver,
-          });
+    if (problemId) {
+      const standalone = isStandaloneCode(sourceCode, language);
+      let driver = null;
+      if (!standalone) {
+        const probRes = await db.query('SELECT driver_code FROM problems WHERE id = $1', [problemId]);
+        if (probRes.rowCount > 0 && probRes.rows[0].driver_code) {
+          driver = probRes.rows[0].driver_code[language.toLowerCase()];
+        }
+      }
 
-          // Fall back to problem's first non-hidden test case input if stdin is empty
-          if (!effectiveStdin || effectiveStdin.trim() === '') {
-            const tcRes = await db.query(
-              `SELECT input, expected_output FROM test_cases 
-               WHERE problem_id = $1 AND is_hidden = false 
-               ORDER BY created_at ASC LIMIT 1`,
-              [problemId]
-            );
-            if (tcRes.rowCount > 0) {
-              effectiveStdin = tcRes.rows[0].input;
-              expectedOutput = tcRes.rows[0].expected_output;
-              usedSampleTestCase = true;
-            } else {
-              const anyTcRes = await db.query(
-                `SELECT input, expected_output FROM test_cases WHERE problem_id = $1 ORDER BY created_at ASC LIMIT 1`,
-                [problemId]
-              );
-              if (anyTcRes.rowCount > 0) {
-                effectiveStdin = anyTcRes.rows[0].input;
-                expectedOutput = anyTcRes.rows[0].expected_output;
-                usedSampleTestCase = true;
-              }
-            }
+      codeToExecute = prepareExecutableCode({
+        sourceCode,
+        language,
+        driverCode: driver,
+      });
+
+      // Fall back to problem's first non-hidden test case input if stdin is empty and code was wrapped
+      if (!standalone && codeToExecute !== sourceCode && (!effectiveStdin || effectiveStdin.trim() === '')) {
+        const tcRes = await db.query(
+          `SELECT input, expected_output FROM test_cases 
+           WHERE problem_id = $1 AND is_hidden = false 
+           ORDER BY created_at ASC LIMIT 1`,
+          [problemId]
+        );
+        if (tcRes.rowCount > 0) {
+          effectiveStdin = tcRes.rows[0].input;
+          expectedOutput = tcRes.rows[0].expected_output;
+          usedSampleTestCase = true;
+        } else {
+          const anyTcRes = await db.query(
+            `SELECT input, expected_output FROM test_cases WHERE problem_id = $1 ORDER BY created_at ASC LIMIT 1`,
+            [problemId]
+          );
+          if (anyTcRes.rowCount > 0) {
+            effectiveStdin = anyTcRes.rows[0].input;
+            expectedOutput = anyTcRes.rows[0].expected_output;
+            usedSampleTestCase = true;
           }
         }
       }

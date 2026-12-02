@@ -205,20 +205,20 @@ exports.submitCode = async (req, res, next) => {
           placeholders.push({ resultId: insertRes.rows[0].id, tc });
         }
 
-        // Fetch driver_code if problem has it and candidate code is not standalone
-        const codeWrapper = require('../services/codeWrapper');
-        let codeToSubmit = sourceCode;
-        const probRes = await db.query('SELECT driver_code FROM problems WHERE id = $1', [problemId]);
-        if (probRes.rowCount > 0 && probRes.rows[0].driver_code) {
-          const driver = probRes.rows[0].driver_code[language.toLowerCase()];
-          if (driver) {
-            codeToSubmit = codeWrapper.wrapCode({
-              sourceCode,
-              language,
-              driverCode: driver,
-            });
+        // Prepare executable code (standalone -> driver_code -> generic auto-invoker)
+        const { isStandaloneCode, prepareExecutableCode } = require('../utils/codeRunner');
+        let driver = null;
+        if (!isStandaloneCode(sourceCode, language)) {
+          const probRes = await db.query('SELECT driver_code FROM problems WHERE id = $1', [problemId]);
+          if (probRes.rowCount > 0 && probRes.rows[0].driver_code) {
+            driver = probRes.rows[0].driver_code[language.toLowerCase()];
           }
         }
+        const codeToSubmit = prepareExecutableCode({
+          sourceCode,
+          language,
+          driverCode: driver,
+        });
 
         // Step 2: Submit to Judge0
         for (const { resultId, tc } of placeholders) {
