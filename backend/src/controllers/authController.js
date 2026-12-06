@@ -83,11 +83,8 @@ exports.login = async (req, res, next) => {
     const token = jwt.sign(payload, config.jwtSecret, { expiresIn: '1d' });
 
     // Set HTTP-only cookie
-    const isProduction = config.nodeEnv === 'production';
     res.cookie('auth_token', token, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? 'strict' : 'lax',
+      ...config.cookieOptions,
       maxAge: 24 * 60 * 60 * 1000 // 1 day
     });
 
@@ -122,10 +119,6 @@ exports.getCurrentUser = async (req, res, next) => {
 };
 
 exports.logout = (req, res) => {
-  res.clearCookie('auth_token', {
-    httpOnly: true,
-    secure: config.nodeEnv === 'production',
-    sameSite: config.nodeEnv === 'production' ? 'strict' : 'lax'
-  });
+  res.clearCookie('auth_token', { ...config.cookieOptions });
   res.json({ message: 'Logged out successfully' });
 };

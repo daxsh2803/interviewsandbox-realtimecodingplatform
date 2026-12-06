@@ -26,7 +26,7 @@ app.use(helmet({
 }));
 
 app.use(cors({
-  origin: process.env.VITE_FRONTEND_URL || 'http://localhost:5173',
+  origin: config.frontendOrigins,
   credentials: true,
 }));
 // P1 #1 Fix: Route-specific larger JSON body limit for Judge0 webhooks

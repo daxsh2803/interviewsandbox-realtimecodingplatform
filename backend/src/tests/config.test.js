@@ -159,5 +159,131 @@ describe('Production Config Validation', () => {
 
       expect(exitSpy).not.toHaveBeenCalled();
     });
+
+    it('should allow redis:// URL in production when REDIS_REQUIRE_TLS=false', () => {
+      process.env.REDIS_URL = 'redis://redis:6379';
+      process.env.REDIS_REQUIRE_TLS = 'false';
+
+      const config = require('../config');
+
+      expect(exitSpy).not.toHaveBeenCalled();
+      expect(config.redisRequireTls).toBe(false);
+    });
+  });
+
+  describe('CORS, cookie, and database SSL configuration', () => {
+    let exitSpy;
+    let errorSpy;
+
+    beforeEach(() => {
+      exitSpy = jest.spyOn(process, 'exit').mockImplementation(() => {});
+      errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
+    });
+
+    it('should normalize single and comma-separated VITE_FRONTEND_URL values without trailing slashes', () => {
+      process.env.NODE_ENV = 'development';
+      process.env.VITE_FRONTEND_URL = 'https://app.example.com///';
+      let config = require('../config');
+      expect(config.frontendOrigins).toBe('https://app.example.com');
+
+      jest.resetModules();
+      process.env.VITE_FRONTEND_URL = ' https://app.example.com/ , https://admin.example.com// ';
+      config = require('../config');
+      expect(config.frontendOrigins).toEqual([
+        'https://app.example.com',
+        'https://admin.example.com',
+      ]);
+    });
+
+    it('should set sameSite none and secure true when COOKIE_SAME_SITE=none even outside production', () => {
+      process.env.NODE_ENV = 'development';
+      process.env.COOKIE_SAME_SITE = 'None';
+
+      const config = require('../config');
+      expect(config.cookieOptions).toEqual({
+        httpOnly: true,
+        secure: true,
+        sameSite: 'none',
+      });
+    });
+
+    it('should default cookieOptions to strict+secure in production and lax+insecure in development', () => {
+      process.env.NODE_ENV = 'development';
+      delete process.env.COOKIE_SAME_SITE;
+      let config = require('../config');
+      expect(config.cookieOptions).toEqual({
+        httpOnly: true,
+        secure: false,
+        sameSite: 'lax',
+      });
+
+      jest.resetModules();
+      process.env.NODE_ENV = 'production';
+      process.env.DATABASE_URL = 'postgres://user:pass@localhost:5432/db';
+      process.env.REDIS_URL = 'rediss://localhost:6379';
+      process.env.JWT_SECRET = 'secure_secret_key';
+      process.env.JUDGE0_CALLBACK_SECRET = 'secure_callback_secret';
+      config = require('../config');
+      expect(config.cookieOptions).toEqual({
+        httpOnly: true,
+        secure: true,
+        sameSite: 'strict',
+      });
+    });
+
+    it('should configure DATABASE_SSL, DATABASE_SSL_REJECT_UNAUTHORIZED, and DATABASE_CA_CERT in production', () => {
+      process.env.NODE_ENV = 'production';
+      process.env.DATABASE_URL = 'postgres://user:pass@localhost:5432/db';
+      process.env.REDIS_URL = 'rediss://localhost:6379';
+      process.env.JWT_SECRET = 'secure_secret_key';
+      process.env.JUDGE0_CALLBACK_SECRET = 'secure_callback_secret';
+      process.env.DATABASE_SSL = 'false';
+      process.env.DATABASE_SSL_REJECT_UNAUTHORIZED = 'false';
+      process.env.DATABASE_CA_CERT = 'line1\\nline2';
+
+      let config = require('../config');
+      expect(config.databaseSsl).toBe(false);
+      expect(config.databaseSslRejectUnauthorized).toBe(false);
+      expect(config.databaseCaCert).toBe('line1\nline2');
+
+      const mockPoolInstance = { end: jest.fn(), on: jest.fn(), query: jest.fn() };
+      const MockPool = jest.fn(() => mockPoolInstance);
+      jest.doMock('pg', () => ({ Pool: MockPool }));
+      require('../db');
+      expect(MockPool).toHaveBeenCalledWith({
+        connectionString: 'postgres://user:pass@localhost:5432/db',
+      });
+
+      jest.resetModules();
+      jest.dontMock('pg');
+      process.env.NODE_ENV = 'production';
+      process.env.DATABASE_URL = 'postgres://user:pass@localhost:5432/db';
+      process.env.REDIS_URL = 'rediss://localhost:6379';
+      process.env.JWT_SECRET = 'secure_secret_key';
+      process.env.JUDGE0_CALLBACK_SECRET = 'secure_callback_secret';
+      delete process.env.DATABASE_SSL;
+      process.env.DATABASE_SSL_REJECT_UNAUTHORIZED = 'false';
+      process.env.DATABASE_CA_CERT = 'line1\\nline2';
+
+      const mockPoolInstance2 = { end: jest.fn(), on: jest.fn(), query: jest.fn() };
+      const MockPool2 = jest.fn(() => mockPoolInstance2);
+      jest.doMock('pg', () => ({ Pool: MockPool2 }));
+      config = require('../config');
+      expect(config.databaseSsl).toBe(true);
+      require('../db');
+      expect(MockPool2).toHaveBeenCalledWith({
+        connectionString: 'postgres://user:pass@localhost:5432/db',
+        ssl: {
+          rejectUnauthorized: false,
+          ca: 'line1\nline2',
+        },
+      });
+      jest.dontMock('pg');
+    });
   });
 });

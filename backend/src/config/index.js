@@ -13,6 +13,41 @@ const parseTrustProxy = (value) => {
   return value;
 };
 
+const parseBooleanFlag = (value, defaultValue) => {
+  if (value === undefined || value === null || value === '') {
+    return defaultValue;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  return defaultValue;
+};
+
+const parseFrontendOrigins = (raw) => {
+  const source = raw && String(raw).trim() ? String(raw) : 'http://localhost:5173';
+  const origins = source
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+  if (origins.length === 0) return 'http://localhost:5173';
+  return origins.length === 1 ? origins[0] : origins;
+};
+
+const parseCookieOptions = (envName) => {
+  const rawSameSite = (process.env.COOKIE_SAME_SITE || '').trim().toLowerCase();
+  const sameSite = ['strict', 'lax', 'none'].includes(rawSameSite)
+    ? rawSameSite
+    : (envName === 'production' ? 'strict' : 'lax');
+  const secure = envName === 'production' || sameSite === 'none';
+
+  return {
+    httpOnly: true,
+    secure,
+    sameSite,
+  };
+};
+
 const getDatabaseUrl = () => {
   if (process.env.NODE_ENV === 'test') {
     if (process.env.TEST_DATABASE_URL) {
@@ -34,15 +69,26 @@ const getDatabaseUrl = () => {
   return process.env.DATABASE_URL;
 };
 
+const nodeEnv = process.env.NODE_ENV || 'development';
+const isProduction = nodeEnv === 'production';
+
 module.exports = {
   port: process.env.PORT || 5000,
   databaseUrl: getDatabaseUrl(),
   testDatabaseUrl: process.env.TEST_DATABASE_URL || null,
+  databaseSsl: parseBooleanFlag(process.env.DATABASE_SSL, isProduction),
+  databaseSslRejectUnauthorized: parseBooleanFlag(process.env.DATABASE_SSL_REJECT_UNAUTHORIZED, true),
+  databaseCaCert: process.env.DATABASE_CA_CERT
+    ? process.env.DATABASE_CA_CERT.replace(/\\n/g, '\n')
+    : null,
   redisUrl: process.env.REDIS_URL,
-  nodeEnv: process.env.NODE_ENV || 'development',
+  redisRequireTls: parseBooleanFlag(process.env.REDIS_REQUIRE_TLS, isProduction),
+  nodeEnv,
   jwtSecret:
     process.env.JWT_SECRET || 'fallback_secret_do_not_use_in_prod',
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+  frontendOrigins: parseFrontendOrigins(process.env.VITE_FRONTEND_URL),
+  cookieOptions: parseCookieOptions(nodeEnv),
 
   judge0: {
     baseUrl: process.env.JUDGE0_BASE_URL || 'http://localhost:2358',
@@ -101,7 +147,7 @@ if (module.exports.nodeEnv === 'production') {
 
   if (!process.env.REDIS_URL) {
     missing.push('REDIS_URL');
-  } else if (!process.env.REDIS_URL.startsWith('rediss://')) {
+  } else if (module.exports.redisRequireTls && !process.env.REDIS_URL.startsWith('rediss://')) {
     missing.push('REDIS_URL (must use rediss:// in production)');
   }
 

@@ -42,8 +42,11 @@ services:
       - NODE_ENV=production
       - PORT=5000
       - DATABASE_URL=${DATABASE_URL:?DATABASE_URL is required}
+      - DATABASE_SSL=${DATABASE_SSL:-false}
       - REDIS_URL=redis://redis:6379
+      - REDIS_REQUIRE_TLS=${REDIS_REQUIRE_TLS:-false}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
+      - COOKIE_SAME_SITE=${COOKIE_SAME_SITE:-strict}
       - VITE_FRONTEND_URL=${VITE_FRONTEND_URL:?VITE_FRONTEND_URL is required}
       - JUDGE0_BASE_URL=${JUDGE0_BASE_URL:?JUDGE0_BASE_URL is required}
       - JUDGE0_API_KEY=${JUDGE0_API_KEY}

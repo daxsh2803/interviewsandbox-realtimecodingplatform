@@ -5,9 +5,9 @@ const poolConfig = {
   connectionString: config.databaseUrl,
 };
 
-if (config.nodeEnv === 'production') {
+if (config.databaseSsl) {
   poolConfig.ssl = {
-    rejectUnauthorized: true,
+    rejectUnauthorized: config.databaseSslRejectUnauthorized,
   };
   if (config.databaseCaCert) {
     poolConfig.ssl.ca = config.databaseCaCert;
