@@ -7,7 +7,7 @@ A production-style full-stack platform for technical interviews where an intervi
 The platform follows a 3-tier architecture with dedicated distributed layers for real-time CRDT synchronization, ephemeral coordination, and sandboxed code execution:
 - **PostgreSQL**: Authoritative relational persistence for users, interviews, problems, test cases, code executions, submissions, and interviewer notes.
 - **Redis**: Distributed ephemeral state, Socket.io adapter for horizontal scaling, presence tracking, rate limiting, and distributed Yjs document update persistence (`yjs:updates:${interviewId}:${problemId}`).
-- **Node.js / Express**: Stateless backend API, Socket.io WebSocket server, and Judge0 execution coordinator with automatic localhost polling fallback.
+- **Node.js / Express**: Stateless backend API, Socket.io WebSocket server, and Judge0 execution coordinator with 3-tier `codeRunner.js` resolution and automatic localhost polling fallback.
 - **React / Vite**: Single-page application featuring the Monaco Editor, Yjs CRDT binding, tabbed execution console, and role-based participant controls.
 - **Judge0 CE**: Sandboxed code execution engine evaluating user code against sample and hidden test cases.
 
@@ -65,6 +65,21 @@ The platform follows a 3-tier architecture with dedicated distributed layers for
 - **Summary Metrics**: Displays interview status, participant role pills, problems solved vs. assigned, total submissions, and overall accepted pass rate (`pass_rate`).
 - **Expandable Breakdowns & Snapshots**: Lists all submissions with expandable hidden-safe per-test-case breakdowns, read-only submitted source code, and persisted code snapshots.
 - **Role-Gated Notes & Dashboard Link**: Includes a private notes editor for interviewers (strictly omitted for candidates) and a `View Report` button on the Dashboard for `COMPLETED` interviews.
+
+### 9. Problem Bank (`/problems`)
+- **Full Problem CRUD**: Protected `/problems` management view with live title search and difficulty filters (`ALL`, `EASY`, `MEDIUM`, `HARD`).
+- **Ownership & Security**: Shows an `Owned` badge alongside `Edit` and confirmed `Delete` controls strictly on problems created by the signed-in user (`created_by`), while `driver_code` remains hidden from all problem endpoints.
+- **Optional 4-Language Starter Templates**: Includes a collapsible **Starter Code Templates** editor across **JavaScript**, **Python**, **C++**, and **Java** (`starter_code` JSONB) so custom problems support both prefilled templates and standalone `stdin`/`stdout` solutions.
+
+### 10. Interviewer-Only Test-Case Manager (`TestCaseManagerModal.jsx`)
+- **Strict Role & Ownership Controls**: Accessible via the `Test Cases` button in `.interviewer-controls-bar` (never rendered or queried for `CANDIDATE`). Allows interviewers to inspect assigned problem test cases (`GET /api/interviews/:id/problems/:problemId/test-cases`), add sample/hidden cases, and delete cases when they own the problem and the interview is active.
+- **Read-Only Safety**: Automatically switches to read-only inspection mode when the interview is `COMPLETED`/`CANCELLED` or when the active problem is owned by another author.
+
+### 11. General-Purpose Smart Code Runner (`backend/src/utils/codeRunner.js`)
+- **3-Tier Execution Resolver (`prepareExecutableCode`)**: Shared across both Run (`executionController.js`) and Submit (`submissionController.js`) while preserving original unwrapped `source_code` in the database:
+  1. **Standalone Detection (`isStandaloneCode`)**: Leaves complete `stdin`/`stdout` scripts (`readFileSync`, `process.stdin`, `input()`, `sys.stdin`, `int main(`, `public static void main(`) and top-level direct outputs untouched.
+  2. **Seeded Driver Wrapping**: Applies problem-specific `driver_code` harnesses (`codeWrapper.js`) when present.
+  3. **Generic Auto-Invoker**: Automatically detects arbitrary function/method names for custom problems without `driver_code` across **JavaScript**, **Python**, **C++**, and **Java**, parses `stdin` lines cleanly, and formats return values (`Array`/vectors space-joined, booleans lowercased).
 
 ---
 
@@ -220,14 +235,15 @@ npm --prefix frontend run build
 ```
 
 ### Test Suite Status
-- **Test Suites:** 19 passed, 19 total
-- **Tests:** 179 passed, 179 total
+- **Test Suites:** 20 passed, 20 total
+- **Tests:** 195 passed, 195 total
 - **Handles:** 0 open handles (clean teardown across database pools, Redis clients, and polling timers)
 - **Key Suites:**
   - `auth.test.js` - JWT authentication, bcrypt password hashing, HTTP-only cookies
-  - `problem.test.js` - Problem CRUD, ownership checks, `starter_code` delivery, and `driver_code` confidentiality
+  - `problem.test.js` - Problem CRUD, ownership checks, optional `starter_code` validation/delivery, and `driver_code` confidentiality
   - `interview.test.js` - Participant authorization, problem assignments, and role checks
-  - `execution.test.js` - Code wrapper execution, test case matching, and custom input handling
+  - `codeRunner.test.js` - 3-tier smart code runner (standalone bypass, `driver_code` preservation, and JS/Python/C++/Java generic auto-invocation)
+  - `execution.test.js` - Code wrapper/runner execution, test case matching, and custom input handling
   - `judge0Polling.test.js` - Polling fallback lifecycle, terminal status resolution, and clean timer cancellation
   - `yjsManager.test.js` & `yjs_multi_instance.test.js` - CRDT hydration from Redis, multi-instance pub/sub sync, and deduplication
   - `rateLimiter.test.js` - Distributed IP auth rate limiter and per-user execution limits
