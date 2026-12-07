@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { interviewApi } from '../api/interviewApi';
 import { apiClient } from '../api/client';
@@ -12,6 +12,22 @@ import { InterviewerNotesDrawer } from '../components/InterviewerNotesDrawer';
 import { TestCaseManagerModal } from '../components/TestCaseManagerModal';
 import { useYjsProvider } from '../api/useYjsProvider';
 import { useAuth } from '../context/AuthContext';
+
+const getStoredLanguage = (interviewId, problemId) => {
+  if (!interviewId || !problemId) return null;
+  try {
+    return window.localStorage.getItem(`interview_lang:${interviewId}:${problemId}`);
+  } catch (_) {
+    return null;
+  }
+};
+
+const saveStoredLanguage = (interviewId, problemId, lang) => {
+  if (!interviewId || !problemId || !lang) return;
+  try {
+    window.localStorage.setItem(`interview_lang:${interviewId}:${problemId}`, lang);
+  } catch (_) {}
+};
 
 export const InterviewWorkspace = () => {
   const { id } = useParams();
@@ -35,8 +51,16 @@ export const InterviewWorkspace = () => {
 
   const [activeProblemId, setActiveProblemId] = useState(null);
   
-  // Editor state
+  // Editor state (backend PG + Redis is source of truth per problem)
+  const [problemLanguages, setProblemLanguages] = useState({});
   const [language, setLanguage] = useState('javascript');
+
+  const activeProblemIdRef = useRef(activeProblemId);
+  activeProblemIdRef.current = activeProblemId;
+  const problemLanguagesRef = useRef(problemLanguages);
+  problemLanguagesRef.current = problemLanguages;
+  const interviewRef = useRef(interview);
+  interviewRef.current = interview;
 
   useEffect(() => {
     let isMounted = true;
@@ -76,7 +100,28 @@ export const InterviewWorkspace = () => {
 
     const handleEditorLock = () => isMounted && setEditorLocked(true);
     const handleEditorUnlock = () => isMounted && setEditorLocked(false);
-    const handleProblemPushed = (payload) => isMounted && setActiveProblemId(payload.problemId);
+    const resolveLanguageForProblem = (probId, problemsList) => {
+      if (!probId) return 'javascript';
+      const fromMap = problemLanguagesRef.current[probId];
+      if (fromMap) return fromMap;
+      const probObj = (problemsList || interviewRef.current?.problems || []).find((p) => p.id === probId);
+      if (probObj?.language) return probObj.language;
+      return getStoredLanguage(id, probId) || 'javascript';
+    };
+
+    const handleProblemPushed = (payload) => {
+      if (!isMounted || !payload?.problemId) return;
+      setLanguage(resolveLanguageForProblem(payload.problemId));
+      setActiveProblemId(payload.problemId);
+    };
+    const handleLanguageUpdated = (payload) => {
+      if (!isMounted || !payload?.problemId || !payload?.language) return;
+      setProblemLanguages((prev) => ({ ...prev, [payload.problemId]: payload.language }));
+      saveStoredLanguage(id, payload.problemId, payload.language);
+      if (payload.problemId === activeProblemIdRef.current) {
+        setLanguage(payload.language);
+      }
+    };
     const handleInterviewEnded = () => {
       if (!isMounted) return;
       setInterview(prev => ({ ...prev, status: 'COMPLETED' }));
@@ -100,6 +145,7 @@ export const InterviewWorkspace = () => {
     activeSocket.on('interview:editor-lock', handleEditorLock);
     activeSocket.on('interview:editor-unlock', handleEditorUnlock);
     activeSocket.on('problem:pushed', handleProblemPushed);
+    activeSocket.on('interview:language-updated', handleLanguageUpdated);
     activeSocket.on('interview:ended', handleInterviewEnded);
     activeSocket.on('interview:activity', handleActivity);
     activeSocket.on('interview:error', handleError);
@@ -113,6 +159,15 @@ export const InterviewWorkspace = () => {
         if (!isMounted) return;
         const fetchedInterview = data.interview;
         setInterview(fetchedInterview);
+
+        const serverLangMap = {};
+        for (const prob of fetchedInterview.problems || []) {
+          if (prob?.id && prob?.language) {
+            serverLangMap[prob.id] = prob.language;
+            saveStoredLanguage(id, prob.id, prob.language);
+          }
+        }
+        setProblemLanguages((prev) => ({ ...prev, ...serverLangMap }));
         
         const participant = fetchedInterview.participants?.find(p => p.id === meData?.user?.id);
         if (participant) {
@@ -124,18 +179,28 @@ export const InterviewWorkspace = () => {
           if (isMounted) setEditorLocked(lockData.locked);
         } catch (e) {}
 
+        let resolvedProblemId = null;
         try {
           const activeProbData = await interviewApi.getActiveProblem(id);
           if (!isMounted) return;
           if (activeProbData.problemId) {
-            setActiveProblemId(activeProbData.problemId);
+            resolvedProblemId = activeProbData.problemId;
           } else if (fetchedInterview.problems && fetchedInterview.problems.length > 0) {
-            setActiveProblemId(fetchedInterview.problems[0].id);
+            resolvedProblemId = fetchedInterview.problems[0].id;
           }
         } catch (e) {
           if (isMounted && fetchedInterview.problems && fetchedInterview.problems.length > 0) {
-            setActiveProblemId(fetchedInterview.problems[0].id);
+            resolvedProblemId = fetchedInterview.problems[0].id;
           }
+        }
+
+        if (isMounted && resolvedProblemId) {
+          const hydratedLang =
+            serverLangMap[resolvedProblemId] ||
+            getStoredLanguage(id, resolvedProblemId) ||
+            'javascript';
+          setLanguage(hydratedLang);
+          setActiveProblemId(resolvedProblemId);
         }
 
         if (activeSocket.connected) {
@@ -163,12 +228,35 @@ export const InterviewWorkspace = () => {
       activeSocket.off('interview:editor-lock', handleEditorLock);
       activeSocket.off('interview:editor-unlock', handleEditorUnlock);
       activeSocket.off('problem:pushed', handleProblemPushed);
+      activeSocket.off('interview:language-updated', handleLanguageUpdated);
       activeSocket.off('interview:ended', handleInterviewEnded);
       activeSocket.off('interview:activity', handleActivity);
       activeSocket.off('interview:error', handleError);
       activeSocket.disconnect();
       setIsInterviewJoined(false);
     };
+  }, [id]);
+
+  const handleLanguageHydrated = useCallback((hydratedLang, probId) => {
+    if (!hydratedLang || !probId) return;
+    setProblemLanguages((prev) => ({ ...prev, [probId]: hydratedLang }));
+    saveStoredLanguage(id, probId, hydratedLang);
+    if (probId === activeProblemIdRef.current) {
+      setLanguage(hydratedLang);
+    }
+  }, [id]);
+
+  const handleUserLanguageChange = useCallback((newLang) => {
+    const currentProbId = activeProblemIdRef.current;
+    setLanguage(newLang);
+    if (!currentProbId) return;
+
+    setProblemLanguages((prev) => ({ ...prev, [currentProbId]: newLang }));
+    saveStoredLanguage(id, currentProbId, newLang);
+
+    interviewApi.setProblemLanguage(id, currentProbId, newLang).catch((err) => {
+      console.error('Failed to persist language:', err);
+    });
   }, [id]);
 
   const { yDoc, awareness, remoteUsers } = useYjsProvider(
@@ -181,13 +269,20 @@ export const InterviewWorkspace = () => {
       name: user?.name || user?.email,
       email: user?.email,
       role: userRole
-    }
+    },
+    handleLanguageHydrated
   );
 
   const handleProblemChange = async (probId) => {
     if (userRole === 'INTERVIEWER') {
       try {
         await interviewApi.setActiveProblem(id, probId);
+        const targetLang =
+          problemLanguagesRef.current[probId] ||
+          interviewRef.current?.problems?.find((p) => p.id === probId)?.language ||
+          getStoredLanguage(id, probId) ||
+          'javascript';
+        setLanguage(targetLang);
         setActiveProblemId(probId);
       } catch (err) {
         console.error('Failed to set active problem:', err);
@@ -200,6 +295,10 @@ export const InterviewWorkspace = () => {
       const data = await interviewApi.getInterviewById(id);
       if (data?.interview) {
         setInterview(data.interview);
+        const assignedProb = data.interview.problems?.find((p) => p.id === assignedProblemId);
+        const nextLang = assignedProb?.language || getStoredLanguage(id, assignedProblemId) || 'javascript';
+        setProblemLanguages((prev) => ({ ...prev, [assignedProblemId]: nextLang }));
+        setLanguage(nextLang);
         setActiveProblemId(assignedProblemId);
       }
     } catch (err) {
@@ -437,7 +536,7 @@ export const InterviewWorkspace = () => {
         <div className="workspace-right">
           <CodeEditor 
             language={language}
-            setLanguage={setLanguage}
+            setLanguage={handleUserLanguageChange}
             yDoc={yDoc}
             awareness={awareness}
             remoteUsers={remoteUsers}

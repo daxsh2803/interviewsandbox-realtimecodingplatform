@@ -2,6 +2,17 @@ const Y = require('yjs');
 const crypto = require('crypto');
 const config = require('./config');
 
+const ALLOWED_EDITOR_LANGUAGES = ['javascript', 'python', 'cpp', 'java', 'c'];
+
+const getLanguageRedisKey = (interviewId, problemId) =>
+  `interview:${interviewId}:problem:${problemId}:language`;
+
+const normalizeLanguage = (lang) => {
+  if (typeof lang !== 'string') return 'javascript';
+  const normalized = lang.trim().toLowerCase();
+  return ALLOWED_EDITOR_LANGUAGES.includes(normalized) ? normalized : 'javascript';
+};
+
 const getRedisClient = () => {
   try {
     return require('./db/redis').redisClient;
@@ -343,10 +354,22 @@ class YjsManager {
                   ) {
                     const sourceCode = doc.getText('sourceCode').toString();
                     if (sourceCode) {
+                      const [, problemId] = docId.split(':');
+                      let snapshotLang = 'javascript';
+                      try {
+                        const redisClient = this.redisClient;
+                        if (redisClient && redisClient.isReady && typeof redisClient.get === 'function' && problemId) {
+                          const cached = await redisClient.get(getLanguageRedisKey(interviewId, problemId));
+                          if (cached && ALLOWED_EDITOR_LANGUAGES.includes(cached)) {
+                            snapshotLang = cached;
+                          }
+                        }
+                      } catch (e) {}
+
                       await db.query(
                         `INSERT INTO interview_snapshots (interview_id, snapshot_content, language, trigger_type)
                          VALUES ($1, $2, $3, $4)`,
-                        [interviewId, sourceCode, 'javascript', 'TERMINATION']
+                        [interviewId, sourceCode, snapshotLang, 'TERMINATION']
                       );
                     }
                   }
@@ -411,10 +434,10 @@ class YjsManager {
           });
         }
 
-        // Verify that the problem is assigned to this interview
+        // Verify that the problem is assigned to this interview and read persisted language
         const db = require('./db');
         const assignmentRes = await db.query(
-          `SELECT 1
+          `SELECT language
            FROM interview_problems
            WHERE interview_id = $1 AND problem_id = $2
            LIMIT 1`,
@@ -428,6 +451,20 @@ class YjsManager {
         }
 
         const client = this.redisClient;
+        let persistedLanguage = normalizeLanguage(assignmentRes.rows[0]?.language);
+        if (client && client.isOpen && typeof client.get === 'function') {
+          try {
+            const cachedLang = await client.get(getLanguageRedisKey(interviewId, problemId));
+            if (cachedLang && ALLOWED_EDITOR_LANGUAGES.includes(cachedLang)) {
+              persistedLanguage = cachedLang;
+            } else if (typeof client.set === 'function') {
+              await client.set(getLanguageRedisKey(interviewId, problemId), persistedLanguage, {
+                EX: this.docTtlSeconds,
+              });
+            }
+          } catch (e) {}
+        }
+
         const lockKey = `interview:${interviewId}:editor:lock`;
         const lockState = client && typeof client.get === 'function' && client.isOpen
           ? await client.get(lockKey)
@@ -465,11 +502,12 @@ class YjsManager {
 
         const update = Y.encodeStateAsUpdate(doc, serverStateVector);
 
-        // Send missing updates back to client
+        // Send missing updates + persisted language back to client
         socket.emit('yjs:sync-step2', {
           interviewId,
           problemId,
-          update: Array.from(update)
+          update: Array.from(update),
+          language: persistedLanguage
         });
       } catch (err) {
         console.error('yjs:sync-step1 error:', err.stack);
@@ -686,6 +724,74 @@ class YjsManager {
         problemId,
         clientIds: idsToRemove
       });
+    });
+
+    // interview:language-change: Persist and broadcast per-problem editor language
+    socket.on('interview:language-change', async (payload) => {
+      try {
+        if (!payload || typeof payload !== 'object') return;
+        const { interviewId, problemId, language } = payload;
+        const normalized = typeof language === 'string' ? language.trim().toLowerCase() : '';
+
+        if (!interviewId || socket.data.interviewId !== interviewId) {
+          return socket.emit('yjs:error', {
+            message: 'Unauthorized for this interview document'
+          });
+        }
+
+        if (!problemId || !ALLOWED_EDITOR_LANGUAGES.includes(normalized)) {
+          return;
+        }
+
+        const client = this.redisClient;
+        const lockKey = `interview:${interviewId}:editor:lock`;
+        const lockState = client && typeof client.get === 'function' && client.isOpen
+          ? await client.get(lockKey)
+          : null;
+
+        if (lockState === 'locked' && socket.data.role !== 'INTERVIEWER') {
+          return socket.emit('yjs:error', {
+            message: 'Editor is currently locked by interviewer'
+          });
+        }
+
+        const db = require('./db');
+        const statusRes = await db.query(
+          'SELECT status FROM interviews WHERE id = $1',
+          [interviewId]
+        );
+        if (
+          statusRes.rows.length === 0 ||
+          statusRes.rows[0].status === 'COMPLETED' ||
+          statusRes.rows[0].status === 'CANCELLED'
+        ) {
+          return;
+        }
+
+        await db.query(
+          `UPDATE interview_problems
+           SET language = $1
+           WHERE interview_id = $2 AND problem_id = $3`,
+          [normalized, interviewId, problemId]
+        );
+
+        if (client && client.isOpen && typeof client.set === 'function') {
+          try {
+            await client.set(getLanguageRedisKey(interviewId, problemId), normalized, {
+              EX: this.docTtlSeconds,
+            });
+          } catch (e) {}
+        }
+
+        socket.to(`interview:${interviewId}`).emit('interview:language-updated', {
+          interviewId,
+          problemId,
+          language: normalized,
+          updatedBy: socket.data.userId || null,
+        });
+      } catch (err) {
+        console.error('interview:language-change error:', err);
+      }
     });
   }
 

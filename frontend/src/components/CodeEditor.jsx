@@ -65,6 +65,11 @@ export const CodeEditor = ({
     if (model) {
       const eolLF = monacoRef.current?.editor?.EndOfLineSequence?.LF ?? 0;
       model.setEOL(eolLF);
+      if (monacoRef.current?.editor?.setModelLanguage && language) {
+        if (typeof model.getLanguageId !== 'function' || model.getLanguageId() !== language) {
+          monacoRef.current.editor.setModelLanguage(model, language);
+        }
+      }
     }
 
     const type = yDoc.getText('sourceCode');
@@ -78,6 +83,16 @@ export const CodeEditor = ({
       setIsBound(false);
     };
   }, [editor, yDoc, awareness]);
+
+  // 1a. Keep Monaco editor model language synced when language hydrates from backend/socket
+  useEffect(() => {
+    const model = editor?.getModel();
+    if (model && monacoRef.current?.editor?.setModelLanguage && language) {
+      if (typeof model.getLanguageId !== 'function' || model.getLanguageId() !== language) {
+        monacoRef.current.editor.setModelLanguage(model, language);
+      }
+    }
+  }, [editor, language]);
 
   // 1b. Dynamic CSS rules for remote cursors & floating name tags
   useEffect(() => {

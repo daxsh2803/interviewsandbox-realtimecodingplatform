@@ -25,6 +25,7 @@ router.get('/:id/lock', requireParticipant, interviewController.getLock);
 
 router.post('/:id/active-problem', interviewerOnly, interviewController.setActiveProblem);
 router.get('/:id/active-problem', requireParticipant, interviewController.getActiveProblem);
+router.put('/:id/problems/:problemId/language', requireParticipant, interviewController.setProblemLanguage);
 
 const executionController = require('../controllers/executionController');
 const submissionController = require('../controllers/submissionController');

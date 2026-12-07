@@ -75,6 +75,30 @@ exports.getInterviews = async (req, res, next) => {
   }
 };
 
+const ALLOWED_EDITOR_LANGUAGES = ['javascript', 'python', 'cpp', 'java', 'c'];
+
+const getProblemLanguageRedisKey = (interviewId, problemId) =>
+  `interview:${interviewId}:problem:${problemId}:language`;
+
+const normalizeEditorLanguage = (lang) => {
+  if (typeof lang !== 'string') return 'javascript';
+  const normalized = lang.trim().toLowerCase();
+  return ALLOWED_EDITOR_LANGUAGES.includes(normalized) ? normalized : 'javascript';
+};
+
+const readRedisLanguage = async (interviewId, problemId) => {
+  try {
+    const { redisClient } = require('../db/redis');
+    if (redisClient && redisClient.isReady && typeof redisClient.get === 'function') {
+      const cached = await redisClient.get(getProblemLanguageRedisKey(interviewId, problemId));
+      if (cached && ALLOWED_EDITOR_LANGUAGES.includes(cached)) {
+        return cached;
+      }
+    }
+  } catch (e) {}
+  return null;
+};
+
 exports.getInterviewById = async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -97,14 +121,24 @@ exports.getInterviewById = async (req, res, next) => {
     `, [id]);
 
     const problemsResult = await db.query(`
-      SELECT p.id, p.title, p.description, p.difficulty, p.created_by, p.created_at, p.starter_code
+      SELECT p.id, p.title, p.description, p.difficulty, p.created_by, p.created_at, p.starter_code, ip.language
       FROM interview_problems ip
       JOIN problems p ON ip.problem_id = p.id
       WHERE ip.interview_id = $1
     `, [id]);
 
+    const hydratedProblems = await Promise.all(
+      problemsResult.rows.map(async (row) => {
+        const cachedLang = await readRedisLanguage(id, row.id);
+        return {
+          ...row,
+          language: cachedLang || normalizeEditorLanguage(row.language),
+        };
+      })
+    );
+
     interview.participants = participantsResult.rows;
-    interview.problems = problemsResult.rows;
+    interview.problems = hydratedProblems;
 
     res.json({ interview });
   } catch (error) {
@@ -327,7 +361,7 @@ exports.updateStatus = async (req, res, next) => {
 
       // Save snapshots BEFORE cleanup
       const problemRes = await db.query(
-        'SELECT problem_id FROM interview_problems WHERE interview_id = $1',
+        'SELECT problem_id, language FROM interview_problems WHERE interview_id = $1',
         [id]
       );
 
@@ -339,10 +373,12 @@ exports.updateStatus = async (req, res, next) => {
           const sourceCode = doc.getText('sourceCode').toString();
 
           if (sourceCode) {
+            const cachedLang = await readRedisLanguage(id, row.problem_id);
+            const snapshotLang = cachedLang || normalizeEditorLanguage(row.language);
             await db.query(
               `INSERT INTO interview_snapshots (interview_id, snapshot_content, language, trigger_type)
                VALUES ($1, $2, $3, $4)`,
-              [id, sourceCode, 'javascript', 'TERMINATION']
+              [id, sourceCode, snapshotLang, 'TERMINATION']
             );
           }
         }
@@ -506,6 +542,79 @@ exports.getActiveProblem = async (req, res, next) => {
     const problemId = await redisClient.get(problemKey);
 
     res.json({ problemId });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.setProblemLanguage = async (req, res, next) => {
+  try {
+    const { id, problemId } = req.params;
+    const rawLanguage = req.body?.language;
+    const normalized = typeof rawLanguage === 'string' ? rawLanguage.trim().toLowerCase() : '';
+
+    if (!ALLOWED_EDITOR_LANGUAGES.includes(normalized)) {
+      return res.status(400).json({
+        error: `Language must be one of: ${ALLOWED_EDITOR_LANGUAGES.join(', ')}`
+      });
+    }
+
+    const interviewRes = await db.query('SELECT status FROM interviews WHERE id = $1', [id]);
+    if (interviewRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Interview not found' });
+    }
+    if (['COMPLETED', 'CANCELLED'].includes(interviewRes.rows[0].status)) {
+      return res.status(400).json({ error: 'Cannot modify a completed or cancelled interview' });
+    }
+
+    // Respect editor lock for candidates
+    let isLocked = false;
+    try {
+      const { redisClient } = require('../db/redis');
+      if (redisClient && redisClient.isReady && typeof redisClient.get === 'function') {
+        const lockState = await redisClient.get(`interview:${id}:editor:lock`);
+        isLocked = lockState === 'locked';
+      }
+    } catch (e) {}
+
+    if (isLocked && req.interviewRole !== 'INTERVIEWER') {
+      return res.status(403).json({ error: 'Editor is currently locked by interviewer' });
+    }
+
+    const updateRes = await db.query(
+      `UPDATE interview_problems
+       SET language = $1
+       WHERE interview_id = $2 AND problem_id = $3
+       RETURNING language`,
+      [normalized, id, problemId]
+    );
+
+    if (updateRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Problem is not assigned to this interview' });
+    }
+
+    try {
+      const { redisClient } = require('../db/redis');
+      if (redisClient && redisClient.isReady && typeof redisClient.set === 'function') {
+        await redisClient.set(getProblemLanguageRedisKey(id, problemId), normalized, { EX: 86400 });
+      }
+    } catch (e) {}
+
+    const { getIo } = require('../socket');
+    let io = null;
+    try {
+      io = getIo();
+    } catch (e) {}
+    if (io) {
+      io.to(`interview:${id}`).emit('interview:language-updated', {
+        interviewId: id,
+        problemId,
+        language: normalized,
+        updatedBy: req.user?.userId || null,
+      });
+    }
+
+    res.json({ problemId, language: normalized });
   } catch (error) {
     next(error);
   }

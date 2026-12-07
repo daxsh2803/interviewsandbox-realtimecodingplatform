@@ -73,8 +73,10 @@ describe('Yjs Real-Time Collaboration', () => {
     if (redisClient && redisClient.isOpen) {
       try {
         const keys = await redisClient.keys(`yjs:updates:${interviewId}:*`);
-        if (keys.length > 0) {
-          await redisClient.del(keys);
+        const langKeys = await redisClient.keys(`interview:${interviewId}:problem:*:language`);
+        const allKeys = [...keys, ...langKeys];
+        if (allKeys.length > 0) {
+          await redisClient.del(allKeys);
         }
       } catch (e) {}
     }
@@ -832,6 +834,80 @@ describe('Yjs Real-Time Collaboration', () => {
                 problemId,
                 clientId: 555,
                 update: [5, 5, 5]
+              });
+            });
+          });
+        });
+      });
+    });
+  });
+
+  describe('Per-Problem Language Persistence & Hydration', () => {
+    it('should include persisted language in yjs:sync-step2 when hydrating a rejoining participant', (done) => {
+      db.query.mockImplementation((queryStr) => {
+        if (queryStr.includes('FROM interview_problems')) {
+          return Promise.resolve({ rows: [{ language: 'cpp' }] });
+        }
+        return Promise.resolve({
+          rows: [{ role: 'CANDIDATE', status: 'IN_PROGRESS' }]
+        });
+      });
+
+      setupClient('user-lang-rejoin', (c1) => {
+        client1 = c1;
+        client1.emit('interview:join', { interviewId });
+
+        client1.on('interview:joined', () => {
+          const doc1 = new Y.Doc();
+          client1.on('yjs:sync-step2', (payload) => {
+            expect(payload.interviewId).toBe(interviewId);
+            expect(payload.problemId).toBe(problemId);
+            expect(payload.language).toBe('cpp');
+            done();
+          });
+
+          client1.emit('yjs:sync-step1', {
+            interviewId,
+            problemId,
+            stateVector: Array.from(Y.encodeStateVector(doc1))
+          });
+        });
+      });
+    });
+
+    it('should persist interview:language-change and broadcast interview:language-updated to peers', (done) => {
+      setupClient('user-lang-1', (c1) => {
+        client1 = c1;
+        client1.emit('interview:join', { interviewId });
+
+        client1.on('interview:joined', () => {
+          setupClient('user-lang-2', (c2) => {
+            client2 = c2;
+            client2.emit('interview:join', { interviewId });
+
+            client2.on('interview:joined', () => {
+              client2.on('interview:language-updated', (payload) => {
+                expect(payload.interviewId).toBe(interviewId);
+                expect(payload.problemId).toBe(problemId);
+                expect(payload.language).toBe('cpp');
+
+                // Simulate client2 rejoining / syncing later -> gets 'cpp' from Redis
+                const doc2 = new Y.Doc();
+                client2.on('yjs:sync-step2', (syncPayload) => {
+                  expect(syncPayload.language).toBe('cpp');
+                  done();
+                });
+                client2.emit('yjs:sync-step1', {
+                  interviewId,
+                  problemId,
+                  stateVector: Array.from(Y.encodeStateVector(doc2))
+                });
+              });
+
+              client1.emit('interview:language-change', {
+                interviewId,
+                problemId,
+                language: 'cpp'
               });
             });
           });

@@ -57,13 +57,22 @@ const extractRemoteUsers = (awarenessInstance, localClientId) => {
   return peers;
 };
 
-export const useYjsProvider = (interviewId, problemId, socketStatus, isInterviewJoined, currentUser = null) => {
+export const useYjsProvider = (
+  interviewId,
+  problemId,
+  socketStatus,
+  isInterviewJoined,
+  currentUser = null,
+  onLanguageHydrated = null
+) => {
   const [doc, setDoc] = useState(null);
   const [awareness, setAwareness] = useState(null);
   const [remoteUsers, setRemoteUsers] = useState([]);
 
   const userRef = useRef(currentUser);
   userRef.current = currentUser;
+  const onLanguageHydratedRef = useRef(onLanguageHydrated);
+  onLanguageHydratedRef.current = onLanguageHydrated;
 
   useEffect(() => {
     if (!interviewId || !problemId || socketStatus !== 'Connected' || !isInterviewJoined) {
@@ -95,6 +104,9 @@ export const useYjsProvider = (interviewId, problemId, socketStatus, isInterview
       if (payload.interviewId === interviewId && payload.problemId === problemId) {
         if (payload.update && payload.update.length > 0) {
           Y.applyUpdate(ydoc, new Uint8Array(payload.update), 'socket');
+        }
+        if (payload.language && typeof onLanguageHydratedRef.current === 'function') {
+          onLanguageHydratedRef.current(payload.language, problemId);
         }
         markSynced();
       }

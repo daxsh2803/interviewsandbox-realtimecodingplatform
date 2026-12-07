@@ -59,6 +59,13 @@ export const interviewApi = {
     return apiClient(`/interviews/${id}/active-problem`);
   },
 
+  setProblemLanguage: async (id, problemId, language) => {
+    return apiClient(`/interviews/${id}/problems/${problemId}/language`, {
+      method: 'PUT',
+      body: { language }
+    });
+  },
+
   // History & Report APIs
   getReport: async (id) => {
     return apiClient(`/interviews/${id}/report`);

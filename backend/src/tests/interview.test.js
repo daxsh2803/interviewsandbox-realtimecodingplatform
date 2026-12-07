@@ -104,6 +104,7 @@ describe('Interview Endpoints', () => {
         if (queryStr.includes('FROM interviews')) return Promise.resolve({ rows: [{ id: '1', title: 'Test' }] });
         if (queryStr.includes('FROM interview_problems')) {
           expect(queryStr).toContain('p.created_by');
+          expect(queryStr).toContain('ip.language');
           expect(queryStr).not.toContain('driver_code');
           return Promise.resolve({
             rows: [{
@@ -112,6 +113,7 @@ describe('Interview Endpoints', () => {
               description: 'desc',
               difficulty: 'EASY',
               created_by: '1',
+              language: 'cpp',
               starter_code: { javascript: 'var twoSum = function() {};' }
             }]
           });
@@ -127,6 +129,7 @@ describe('Interview Endpoints', () => {
       expect(res.body.interview.id).toBe('1');
       expect(res.body.interview.problems).toHaveLength(1);
       expect(res.body.interview.problems[0].created_by).toBe('1');
+      expect(res.body.interview.problems[0].language).toBe('cpp');
       expect(res.body.interview.problems[0].starter_code).toBeDefined();
       expect(res.body.interview.problems[0].driver_code).toBeUndefined();
     });
@@ -441,6 +444,64 @@ describe('Interview Endpoints', () => {
       );
 
       expect(res.status).toBe(400);
+    });
+  });
+
+  describe('PUT /api/interviews/:id/problems/:problemId/language', () => {
+    it('should persist problem language for participant and broadcast update', async () => {
+      db.query.mockImplementation((queryStr) => {
+        if (queryStr.includes('FROM interview_participants')) {
+          return Promise.resolve({ rows: [{ role: 'CANDIDATE' }] });
+        }
+        if (queryStr.includes('SELECT status FROM interviews')) {
+          return Promise.resolve({ rows: [{ status: 'IN_PROGRESS' }] });
+        }
+        if (queryStr.includes('UPDATE interview_problems')) {
+          return Promise.resolve({ rowCount: 1, rows: [{ language: 'cpp' }] });
+        }
+        return Promise.resolve({ rows: [] });
+      });
+
+      const res = await authHeader(
+        request(app).put('/api/interviews/1/problems/prob_1/language')
+      ).send({ language: 'cpp' });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ problemId: 'prob_1', language: 'cpp' });
+      expect(db.query).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE interview_problems'),
+        ['cpp', '1', 'prob_1']
+      );
+    });
+
+    it('should reject unsupported language', async () => {
+      db.query.mockResolvedValueOnce({ rows: [{ role: 'CANDIDATE' }] });
+
+      const res = await authHeader(
+        request(app).put('/api/interviews/1/problems/prob_1/language')
+      ).send({ language: 'rust' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/Language must be one of/i);
+    });
+
+    it('should reject language change on completed interview', async () => {
+      db.query.mockImplementation((queryStr) => {
+        if (queryStr.includes('FROM interview_participants')) {
+          return Promise.resolve({ rows: [{ role: 'INTERVIEWER' }] });
+        }
+        if (queryStr.includes('SELECT status FROM interviews')) {
+          return Promise.resolve({ rows: [{ status: 'COMPLETED' }] });
+        }
+        return Promise.resolve({ rows: [] });
+      });
+
+      const res = await authHeader(
+        request(app).put('/api/interviews/1/problems/prob_1/language')
+      ).send({ language: 'python' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('Cannot modify a completed or cancelled interview');
     });
   });
 });
