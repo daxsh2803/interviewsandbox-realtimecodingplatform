@@ -1,4 +1,5 @@
 const express = require('express');
+const fs = require('fs');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const helmet = require('helmet');
@@ -38,9 +39,12 @@ app.use(cookieParser());
 // API routes
 app.use('/api', routes);
 
-// Serve frontend in production
-if (config.nodeEnv === 'production') {
-  const frontendDist = path.join(__dirname, '../../frontend/dist');
+// Serve frontend in production when bundled locally, otherwise expose API root metadata
+const frontendDist = path.join(__dirname, '../../frontend/dist');
+const frontendIndex = path.join(frontendDist, 'index.html');
+const hasFrontendBuild = config.nodeEnv === 'production' && fs.existsSync(frontendIndex);
+
+if (hasFrontendBuild) {
   app.use(express.static(frontendDist));
 
   app.get('*', (req, res, next) => {
@@ -53,7 +57,15 @@ if (config.nodeEnv === 'production') {
       return next();
     }
 
-    res.sendFile(path.join(frontendDist, 'index.html'));
+    res.sendFile(frontendIndex);
+  });
+} else {
+  app.get('/', (req, res) => {
+    res.status(200).json({
+      status: 'ok',
+      service: 'interviewsandbox-api',
+      health: '/api/health',
+    });
   });
 }
 

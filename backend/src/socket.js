@@ -116,7 +116,7 @@ const initSocket = (httpServer) => {
 
         // Verify participation and interview status
         const participantResult = await db.query(
-          `SELECT ip.role, i.status
+          `SELECT ip.role, i.status, i.started_at, i.timer_ends_at, i.duration_minutes
            FROM interview_participants ip
            JOIN interviews i ON ip.interview_id = i.id
            WHERE ip.interview_id = $1 AND ip.user_id = $2`,
@@ -129,7 +129,7 @@ const initSocket = (httpServer) => {
           });
         }
 
-        const { role, status } = participantResult.rows[0];
+        const { role, status, started_at, timer_ends_at, duration_minutes } = participantResult.rows[0];
 
         if (status === 'COMPLETED' || status === 'CANCELLED') {
           return socket.emit('interview:error', {
@@ -151,7 +151,12 @@ const initSocket = (httpServer) => {
         socket.join(roomName);
 
         socket.emit('interview:joined', {
-          message: 'Successfully joined the interview room'
+          message: 'Successfully joined the interview room',
+          status,
+          started_at: started_at || null,
+          timer_ends_at: timer_ends_at || null,
+          duration_minutes: duration_minutes ?? 45,
+          serverNow: new Date().toISOString()
         });
 
         // Redis presence tracking
@@ -198,6 +203,51 @@ const initSocket = (httpServer) => {
 
     // Register Yjs handlers for the socket
     registerYjsHandlers(socket);
+
+    // Server-authoritative timer extension via socket (interviewer only)
+    socket.on('interview:timer-extend', async (payload = {}) => {
+      try {
+        const { interviewId, role } = socket.data;
+        if (!interviewId || role !== 'INTERVIEWER') {
+          return socket.emit('interview:error', {
+            message: 'Unauthorized: Only interviewers can extend the timer'
+          });
+        }
+
+        const minutes = payload?.minutes === undefined ? 5 : Number(payload.minutes);
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 60) {
+          return socket.emit('interview:error', {
+            message: 'minutes must be an integer between 1 and 60'
+          });
+        }
+
+        const updateRes = await db.query(
+          `UPDATE interviews
+           SET timer_ends_at = GREATEST(COALESCE(timer_ends_at, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP) + ($1 * INTERVAL '1 minute'),
+               duration_minutes = COALESCE(duration_minutes, 45) + $1,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = $2 AND status = 'IN_PROGRESS'
+           RETURNING *`,
+          [minutes, interviewId]
+        );
+
+        if (updateRes.rowCount === 0) return;
+
+        const updated = updateRes.rows[0];
+        const serverNow = new Date().toISOString();
+        io.to(`interview:${interviewId}`).emit('interview:timer-updated', {
+          interviewId,
+          status: updated.status,
+          started_at: updated.started_at,
+          timer_ends_at: updated.timer_ends_at,
+          duration_minutes: updated.duration_minutes,
+          addedMinutes: minutes,
+          serverNow
+        });
+      } catch (err) {
+        console.error('Socket interview:timer-extend error:', err);
+      }
+    });
 
     // Leave Interview Room
     socket.on('interview:leave', async () => {

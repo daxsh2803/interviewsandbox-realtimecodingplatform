@@ -3,18 +3,28 @@ const db = require('../db');
 exports.createInterview = async (req, res, next) => {
   const client = await db.pool.connect();
   try {
-    const { title, scheduled_at } = req.body;
+    const { title, scheduled_at, duration_minutes } = req.body;
     const userId = req.user.userId;
 
     if (!title) {
       return res.status(400).json({ error: 'Title is required' });
     }
 
+    let parsedDuration = 45;
+    if (duration_minutes !== undefined && duration_minutes !== null && duration_minutes !== '') {
+      parsedDuration = Number(duration_minutes);
+      if (!Number.isInteger(parsedDuration) || parsedDuration < 5 || parsedDuration > 240) {
+        return res.status(400).json({
+          error: 'duration_minutes must be an integer between 5 and 240'
+        });
+      }
+    }
+
     await client.query('BEGIN');
 
     const interviewResult = await client.query(
-      'INSERT INTO interviews (title, scheduled_at) VALUES ($1, $2) RETURNING *',
-      [title, scheduled_at || null]
+      'INSERT INTO interviews (title, scheduled_at, duration_minutes) VALUES ($1, $2, $3) RETURNING *',
+      [title, scheduled_at || null, parsedDuration]
     );
 
     const interview = interviewResult.rows[0];
@@ -140,7 +150,10 @@ exports.getInterviewById = async (req, res, next) => {
     interview.participants = participantsResult.rows;
     interview.problems = hydratedProblems;
 
-    res.json({ interview });
+    res.json({
+      interview,
+      serverNow: new Date().toISOString()
+    });
   } catch (error) {
     next(error);
   }
@@ -307,7 +320,7 @@ exports.updateStatus = async (req, res, next) => {
     }
 
     const interviewResult = await db.query(
-      'SELECT status FROM interviews WHERE id = $1',
+      'SELECT duration_minutes, status FROM interviews WHERE id = $1',
       [id]
     );
 
@@ -339,7 +352,7 @@ exports.updateStatus = async (req, res, next) => {
     const params = [status, id];
 
     if (status === 'IN_PROGRESS' && currentStatus === 'SCHEDULED') {
-      query += ', started_at = CURRENT_TIMESTAMP';
+      query += ", started_at = CURRENT_TIMESTAMP, timer_ends_at = CURRENT_TIMESTAMP + (COALESCE(duration_minutes, 45) * INTERVAL '1 minute')";
     } else if (
       (status === 'COMPLETED' || status === 'CANCELLED') &&
       currentStatus !== 'COMPLETED' &&
@@ -352,6 +365,28 @@ exports.updateStatus = async (req, res, next) => {
 
     const result = await db.query(query, params);
     const updatedInterview = result.rows[0];
+    const serverNow = new Date().toISOString();
+
+    if (status === 'IN_PROGRESS' && currentStatus === 'SCHEDULED') {
+      try {
+        const { getIo } = require('../socket');
+        const io = getIo();
+        if (io) {
+          io.to(`interview:${id}`).emit('interview:timer-updated', {
+            interviewId: id,
+            status: updatedInterview.status,
+            started_at: updatedInterview.started_at,
+            timer_ends_at: updatedInterview.timer_ends_at,
+            duration_minutes: updatedInterview.duration_minutes,
+            serverNow
+          });
+          io.to(`interview:${id}`).emit('interview:activity', {
+            type: 'interview_started',
+            timestamp: serverNow
+          });
+        }
+      } catch (e) {}
+    }
 
     // Handle COMPLETED side effects
     if (status === 'COMPLETED') {
@@ -403,7 +438,78 @@ exports.updateStatus = async (req, res, next) => {
       }
     }
 
-    res.json({ interview: updatedInterview });
+    res.json({ interview: updatedInterview, serverNow });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.extendTimer = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const rawMinutes = req.body?.minutes === undefined ? 5 : Number(req.body.minutes);
+
+    if (!Number.isInteger(rawMinutes) || rawMinutes < 1 || rawMinutes > 60) {
+      return res.status(400).json({
+        error: 'minutes must be an integer between 1 and 60'
+      });
+    }
+
+    const interviewResult = await db.query(
+      'SELECT duration_minutes, timer_ends_at, status FROM interviews WHERE id = $1',
+      [id]
+    );
+
+    if (interviewResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Interview not found' });
+    }
+
+    if (interviewResult.rows[0].status !== 'IN_PROGRESS') {
+      return res.status(400).json({
+        error: 'Timer can only be extended while the interview is live (IN_PROGRESS)'
+      });
+    }
+
+    const updateRes = await db.query(
+      `UPDATE interviews
+       SET timer_ends_at = GREATEST(COALESCE(timer_ends_at, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP) + ($1 * INTERVAL '1 minute'),
+           duration_minutes = COALESCE(duration_minutes, 45) + $1,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $2
+       RETURNING *`,
+      [rawMinutes, id]
+    );
+
+    const updatedInterview = updateRes.rows[0];
+    const serverNow = new Date().toISOString();
+
+    try {
+      const { getIo } = require('../socket');
+      const io = getIo();
+      if (io) {
+        io.to(`interview:${id}`).emit('interview:timer-updated', {
+          interviewId: id,
+          status: updatedInterview.status,
+          started_at: updatedInterview.started_at,
+          timer_ends_at: updatedInterview.timer_ends_at,
+          duration_minutes: updatedInterview.duration_minutes,
+          addedMinutes: rawMinutes,
+          serverNow
+        });
+        io.to(`interview:${id}`).emit('interview:activity', {
+          type: 'timer_extended',
+          minutes: rawMinutes,
+          timestamp: serverNow
+        });
+      }
+    } catch (e) {}
+
+    res.json({
+      interview: updatedInterview,
+      timer_ends_at: updatedInterview.timer_ends_at,
+      duration_minutes: updatedInterview.duration_minutes,
+      serverNow
+    });
   } catch (error) {
     next(error);
   }

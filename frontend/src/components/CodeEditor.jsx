@@ -1,6 +1,41 @@
 import React, { useRef, useEffect, useState } from 'react';
 import Editor from '@monaco-editor/react';
 import { MonacoBinding } from 'y-monaco';
+import { Settings } from 'lucide-react';
+
+const EDITOR_SETTINGS_STORAGE_KEY = 'interviewsandbox:editorSettings';
+const DEFAULT_EDITOR_SETTINGS = {
+  fontSize: 14,
+  tabSize: 2,
+  wordWrap: 'on',
+  minimap: false,
+  theme: 'vs-dark'
+};
+
+const FONT_SIZES = [12, 14, 16, 18, 20];
+const TAB_SIZES = [2, 4];
+const THEMES = [
+  { id: 'vs-dark', label: 'Dark (vs-dark)' },
+  { id: 'hc-black', label: 'High Contrast' },
+  { id: 'light', label: 'Light' }
+];
+
+const loadEditorSettings = () => {
+  try {
+    const raw = window.localStorage.getItem(EDITOR_SETTINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_EDITOR_SETTINGS;
+    const parsed = JSON.parse(raw);
+    return {
+      fontSize: FONT_SIZES.includes(Number(parsed.fontSize)) ? Number(parsed.fontSize) : DEFAULT_EDITOR_SETTINGS.fontSize,
+      tabSize: TAB_SIZES.includes(Number(parsed.tabSize)) ? Number(parsed.tabSize) : DEFAULT_EDITOR_SETTINGS.tabSize,
+      wordWrap: parsed.wordWrap === 'off' ? 'off' : 'on',
+      minimap: Boolean(parsed.minimap),
+      theme: THEMES.some((t) => t.id === parsed.theme) ? parsed.theme : DEFAULT_EDITOR_SETTINGS.theme
+    };
+  } catch (_) {
+    return DEFAULT_EDITOR_SETTINGS;
+  }
+};
 
 const LANGUAGES = [
   { id: 'javascript', name: 'JavaScript' },
@@ -41,8 +76,40 @@ export const CodeEditor = ({
   const [editor, setEditor] = useState(null);
   const bindingRef = useRef(null);
   const monacoRef = useRef(null);
+  const editorWrapperRef = useRef(null);
+  const settingsPopoverRef = useRef(null);
   const awarenessStyleRef = useRef(null);
   const [isBound, setIsBound] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [editorSettings, setEditorSettings] = useState(loadEditorSettings);
+
+  const updateSetting = (key, value) => {
+    setEditorSettings((prev) => {
+      const next = { ...prev, [key]: value };
+      try {
+        window.localStorage.setItem(EDITOR_SETTINGS_STORAGE_KEY, JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!showSettings) return;
+    const handleOutsideClick = (e) => {
+      if (settingsPopoverRef.current && !settingsPopoverRef.current.contains(e.target)) {
+        setShowSettings(false);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setShowSettings(false);
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [showSettings]);
 
   const handleEditorMount = (editorInstance, monacoInstance) => {
     setEditor(editorInstance);
@@ -51,8 +118,47 @@ export const CodeEditor = ({
     if (model) {
       const eolLF = monacoInstance?.editor?.EndOfLineSequence?.LF ?? 0;
       model.setEOL(eolLF);
+      if (typeof model.updateOptions === 'function') {
+        model.updateOptions({ tabSize: editorSettings.tabSize, insertSpaces: true });
+      }
     }
   };
+
+  // Apply editor settings in-place without disturbing Yjs binding or cursor state
+  useEffect(() => {
+    if (!editor) return;
+    editor.updateOptions({
+      fontSize: editorSettings.fontSize,
+      lineHeight: Math.round(editorSettings.fontSize * 1.55),
+      wordWrap: editorSettings.wordWrap,
+      minimap: { enabled: editorSettings.minimap },
+      readOnly
+    });
+    const model = editor.getModel();
+    if (model && typeof model.updateOptions === 'function') {
+      model.updateOptions({ tabSize: editorSettings.tabSize, insertSpaces: true });
+    }
+    if (monacoRef.current?.editor?.setTheme) {
+      monacoRef.current.editor.setTheme(editorSettings.theme);
+    }
+  }, [editor, editorSettings, readOnly]);
+
+  // Reflow Monaco cleanly on pane drag-resize
+  useEffect(() => {
+    if (!editor || !editorWrapperRef.current || typeof ResizeObserver === 'undefined') return;
+    let rafId = null;
+    const observer = new ResizeObserver(() => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        editor.layout();
+      });
+    });
+    observer.observe(editorWrapperRef.current);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [editor]);
 
   // 1. Monaco Yjs Binding
   useEffect(() => {
@@ -310,6 +416,125 @@ export const CodeEditor = ({
             <span>↺</span>
             <span>Reset Starter</span>
           </button>
+
+          <div ref={settingsPopoverRef} style={{ position: 'relative', display: 'inline-flex' }}>
+            <button
+              type="button"
+              onClick={() => setShowSettings((prev) => !prev)}
+              aria-label="Editor settings"
+              aria-expanded={showSettings}
+              title="Editor settings"
+              style={{
+                width: 'auto',
+                padding: '0.35rem 0.55rem',
+                fontSize: '0.8rem',
+                borderRadius: '4px',
+                border: '1px solid',
+                borderColor: showSettings ? 'var(--primary, #6366f1)' : 'var(--border-color)',
+                backgroundColor: showSettings ? 'rgba(99, 102, 241, 0.18)' : 'var(--bg-tertiary, #2d3748)',
+                color: showSettings ? '#a5b4fc' : 'var(--text-main)',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.3rem'
+              }}
+            >
+              <Settings size={14} />
+            </button>
+
+            {showSettings && (
+              <div
+                className="editor-settings-popover"
+                role="dialog"
+                aria-label="Editor preferences"
+              >
+                <div className="editor-settings-header">Editor Preferences</div>
+
+                <div className="editor-settings-row">
+                  <span>Font Size</span>
+                  <select
+                    className="form-input editor-settings-select"
+                    value={editorSettings.fontSize}
+                    onChange={(e) => updateSetting('fontSize', Number(e.target.value))}
+                  >
+                    {FONT_SIZES.map((sz) => (
+                      <option key={sz} value={sz}>{sz}px</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="editor-settings-row">
+                  <span>Tab Size</span>
+                  <div className="editor-settings-segmented">
+                    {TAB_SIZES.map((ts) => (
+                      <button
+                        key={ts}
+                        type="button"
+                        className={editorSettings.tabSize === ts ? 'active' : ''}
+                        onClick={() => updateSetting('tabSize', ts)}
+                      >
+                        {ts} spaces
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="editor-settings-row">
+                  <span>Word Wrap</span>
+                  <div className="editor-settings-segmented">
+                    <button
+                      type="button"
+                      className={editorSettings.wordWrap === 'on' ? 'active' : ''}
+                      onClick={() => updateSetting('wordWrap', 'on')}
+                    >
+                      On
+                    </button>
+                    <button
+                      type="button"
+                      className={editorSettings.wordWrap === 'off' ? 'active' : ''}
+                      onClick={() => updateSetting('wordWrap', 'off')}
+                    >
+                      Off
+                    </button>
+                  </div>
+                </div>
+
+                <div className="editor-settings-row">
+                  <span>Minimap</span>
+                  <div className="editor-settings-segmented">
+                    <button
+                      type="button"
+                      className={editorSettings.minimap ? 'active' : ''}
+                      onClick={() => updateSetting('minimap', true)}
+                    >
+                      On
+                    </button>
+                    <button
+                      type="button"
+                      className={!editorSettings.minimap ? 'active' : ''}
+                      onClick={() => updateSetting('minimap', false)}
+                    >
+                      Off
+                    </button>
+                  </div>
+                </div>
+
+                <div className="editor-settings-row">
+                  <span>Theme</span>
+                  <select
+                    className="form-input editor-settings-select"
+                    value={editorSettings.theme}
+                    onChange={(e) => updateSetting('theme', e.target.value)}
+                  >
+                    {THEMES.map((t) => (
+                      <option key={t.id} value={t.id}>{t.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', overflow: 'hidden' }}>
@@ -338,20 +563,23 @@ export const CodeEditor = ({
         </div>
       </div>
       
-      <div className="editor-wrapper" style={{ flex: 1, minHeight: 0 }}>
+      <div ref={editorWrapperRef} className="editor-wrapper" style={{ flex: 1, minHeight: 0 }}>
         <Editor
           height="100%"
           width="100%"
-          theme="vs-dark"
+          theme={editorSettings.theme}
           language={language}
           onMount={handleEditorMount}
           options={{
-            minimap: { enabled: false },
-            fontSize: 14,
-            lineHeight: 22,
+            automaticLayout: true,
+            minimap: { enabled: editorSettings.minimap },
+            fontSize: editorSettings.fontSize,
+            lineHeight: Math.round(editorSettings.fontSize * 1.55),
+            tabSize: editorSettings.tabSize,
+            insertSpaces: true,
             padding: { top: 16 },
             scrollBeyondLastLine: false,
-            wordWrap: 'on',
+            wordWrap: editorSettings.wordWrap,
             readOnly: readOnly
           }}
         />

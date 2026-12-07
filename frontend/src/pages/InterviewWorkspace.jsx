@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { Copy, Check, X } from 'lucide-react';
 import { interviewApi } from '../api/interviewApi';
 import { apiClient } from '../api/client';
 import { getSocket } from '../api/socketClient';
@@ -12,6 +13,27 @@ import { InterviewerNotesDrawer } from '../components/InterviewerNotesDrawer';
 import { TestCaseManagerModal } from '../components/TestCaseManagerModal';
 import { useYjsProvider } from '../api/useYjsProvider';
 import { useAuth } from '../context/AuthContext';
+
+const SPLIT_LEFT_STORAGE_KEY = 'interviewsandbox:workspaceLeftPct';
+const SPLIT_CONSOLE_STORAGE_KEY = 'interviewsandbox:workspaceConsolePct';
+const DEFAULT_LEFT_PCT = 40;
+const DEFAULT_CONSOLE_PCT = 34;
+
+const clampNumber = (val, min, max, fallback) => {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, num));
+};
+
+const loadStoredNumber = (key, min, max, fallback) => {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return fallback;
+    return clampNumber(raw, min, max, fallback);
+  } catch (_) {
+    return fallback;
+  }
+};
 
 const getStoredLanguage = (interviewId, problemId) => {
   if (!interviewId || !problemId) return null;
@@ -50,11 +72,28 @@ export const InterviewWorkspace = () => {
   const [participants, setParticipants] = useState([]);
 
   const [activeProblemId, setActiveProblemId] = useState(null);
-  
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [extendingTimer, setExtendingTimer] = useState(false);
+
+  // Resizable split pane layout state (persisted in localStorage)
+  const [leftWidthPct, setLeftWidthPct] = useState(() =>
+    loadStoredNumber(SPLIT_LEFT_STORAGE_KEY, 22, 65, DEFAULT_LEFT_PCT)
+  );
+  const [consoleHeightPct, setConsoleHeightPct] = useState(() =>
+    loadStoredNumber(SPLIT_CONSOLE_STORAGE_KEY, 20, 68, DEFAULT_CONSOLE_PCT)
+  );
+  const [draggingPane, setDraggingPane] = useState(null); // 'horizontal' | 'vertical' | null
+
+  // Demo banner state
+  const [demoBannerDismissed, setDemoBannerDismissed] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+
   // Editor state (backend PG + Redis is source of truth per problem)
   const [problemLanguages, setProblemLanguages] = useState({});
   const [language, setLanguage] = useState('javascript');
 
+  const workspaceMainRef = useRef(null);
+  const workspaceRightRef = useRef(null);
   const activeProblemIdRef = useRef(activeProblemId);
   activeProblemIdRef.current = activeProblemId;
   const problemLanguagesRef = useRef(problemLanguages);
@@ -79,10 +118,40 @@ export const InterviewWorkspace = () => {
       setIsInterviewJoined(false);
     };
 
+    const syncClockOffset = (serverNow) => {
+      if (!serverNow) return;
+      const serverMs = new Date(serverNow).getTime();
+      if (Number.isFinite(serverMs)) {
+        setClockOffsetMs(serverMs - Date.now());
+      }
+    };
+
     const handleInterviewJoined = (payload) => {
       if (!isMounted) return;
       console.log(payload?.message);
       setIsInterviewJoined(true);
+      if (payload?.serverNow) syncClockOffset(payload.serverNow);
+      if (payload?.timer_ends_at !== undefined || payload?.started_at !== undefined) {
+        setInterview((prev) => prev ? {
+          ...prev,
+          status: payload.status || prev.status,
+          started_at: payload.started_at ?? prev.started_at,
+          timer_ends_at: payload.timer_ends_at ?? prev.timer_ends_at,
+          duration_minutes: payload.duration_minutes ?? prev.duration_minutes
+        } : prev);
+      }
+    };
+
+    const handleTimerUpdated = (payload) => {
+      if (!isMounted || !payload) return;
+      if (payload.serverNow) syncClockOffset(payload.serverNow);
+      setInterview((prev) => prev ? {
+        ...prev,
+        status: payload.status || prev.status,
+        started_at: payload.started_at ?? prev.started_at,
+        timer_ends_at: payload.timer_ends_at ?? prev.timer_ends_at,
+        duration_minutes: payload.duration_minutes ?? prev.duration_minutes
+      } : prev);
     };
 
     const handlePresence = (payload) => {
@@ -146,6 +215,7 @@ export const InterviewWorkspace = () => {
     activeSocket.on('interview:editor-unlock', handleEditorUnlock);
     activeSocket.on('problem:pushed', handleProblemPushed);
     activeSocket.on('interview:language-updated', handleLanguageUpdated);
+    activeSocket.on('interview:timer-updated', handleTimerUpdated);
     activeSocket.on('interview:ended', handleInterviewEnded);
     activeSocket.on('interview:activity', handleActivity);
     activeSocket.on('interview:error', handleError);
@@ -158,6 +228,7 @@ export const InterviewWorkspace = () => {
         ]);
         if (!isMounted) return;
         const fetchedInterview = data.interview;
+        if (data?.serverNow) syncClockOffset(data.serverNow);
         setInterview(fetchedInterview);
 
         const serverLangMap = {};
@@ -229,6 +300,7 @@ export const InterviewWorkspace = () => {
       activeSocket.off('interview:editor-unlock', handleEditorUnlock);
       activeSocket.off('problem:pushed', handleProblemPushed);
       activeSocket.off('interview:language-updated', handleLanguageUpdated);
+      activeSocket.off('interview:timer-updated', handleTimerUpdated);
       activeSocket.off('interview:ended', handleInterviewEnded);
       activeSocket.off('interview:activity', handleActivity);
       activeSocket.off('interview:error', handleError);
@@ -317,9 +389,103 @@ export const InterviewWorkspace = () => {
   const updateStatus = async (status) => {
     try {
       const res = await interviewApi.updateStatus(id, status);
-      setInterview(prev => ({ ...prev, status: res.interview.status }));
+      if (res?.serverNow) {
+        const serverMs = new Date(res.serverNow).getTime();
+        if (Number.isFinite(serverMs)) setClockOffsetMs(serverMs - Date.now());
+      }
+      if (res?.interview) {
+        setInterview((prev) => ({ ...prev, ...res.interview }));
+      }
     } catch (err) {
       console.error('Failed to update status:', err);
+    }
+  };
+
+  const handleExtendTimer = async (minutes = 5) => {
+    if (extendingTimer) return;
+    setExtendingTimer(true);
+    try {
+      const res = await interviewApi.extendTimer(id, minutes);
+      if (res?.serverNow) {
+        const serverMs = new Date(res.serverNow).getTime();
+        if (Number.isFinite(serverMs)) setClockOffsetMs(serverMs - Date.now());
+      }
+      if (res?.interview) {
+        setInterview((prev) => ({ ...prev, ...res.interview }));
+      }
+    } catch (err) {
+      console.error('Failed to extend timer:', err);
+    } finally {
+      setExtendingTimer(false);
+    }
+  };
+
+  const updateLeftPct = useCallback((pct) => {
+    const clamped = Math.round(clampNumber(pct, 22, 65, DEFAULT_LEFT_PCT) * 10) / 10;
+    setLeftWidthPct(clamped);
+    try {
+      window.localStorage.setItem(SPLIT_LEFT_STORAGE_KEY, String(clamped));
+    } catch (_) {}
+  }, []);
+
+  const updateConsolePct = useCallback((pct) => {
+    const clamped = Math.round(clampNumber(pct, 20, 68, DEFAULT_CONSOLE_PCT) * 10) / 10;
+    setConsoleHeightPct(clamped);
+    try {
+      window.localStorage.setItem(SPLIT_CONSOLE_STORAGE_KEY, String(clamped));
+    } catch (_) {}
+  }, []);
+
+  useEffect(() => {
+    if (!draggingPane) return;
+
+    const handlePointerMove = (e) => {
+      if (draggingPane === 'horizontal' && workspaceMainRef.current) {
+        const rect = workspaceMainRef.current.getBoundingClientRect();
+        if (rect.width > 0) {
+          const pct = ((e.clientX - rect.left) / rect.width) * 100;
+          updateLeftPct(pct);
+        }
+      } else if (draggingPane === 'vertical' && workspaceRightRef.current) {
+        const rect = workspaceRightRef.current.getBoundingClientRect();
+        if (rect.height > 0) {
+          const pct = ((rect.bottom - e.clientY) / rect.height) * 100;
+          updateConsolePct(pct);
+        }
+      }
+    };
+
+    const handlePointerUp = () => {
+      setDraggingPane(null);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+  }, [draggingPane, updateLeftPct, updateConsolePct]);
+
+  const handleCopyDemoInvite = async () => {
+    const inviteUrl = `${window.location.origin}/interviews/${id}?demoInvite=1`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(inviteUrl);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = inviteUrl;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 2500);
+    } catch (err) {
+      console.error('Failed to copy invite link:', err);
     }
   };
 
@@ -357,15 +523,95 @@ export const InterviewWorkspace = () => {
   }
 
   const isCompleted = interview?.status === 'COMPLETED' || interview?.status === 'CANCELLED';
+  const showDemoHelper = user?.email === 'demo@interviewsandbox.dev' && userRole === 'INTERVIEWER' && !isCompleted && !demoBannerDismissed;
 
   return (
     <div className="workspace-layout" data-joined={isInterviewJoined}>
+      {draggingPane && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            cursor: draggingPane === 'horizontal' ? 'col-resize' : 'row-resize',
+            userSelect: 'none'
+          }}
+        />
+      )}
+
       <WorkspaceHeader 
         interview={interview} 
         userRole={userRole} 
         socketStatus={socketStatus}
         participants={participants}
+        clockOffsetMs={clockOffsetMs}
+        onExtendTimer={handleExtendTimer}
+        extendingTimer={extendingTimer}
       />
+
+      {showDemoHelper && (
+        <div className="demo-helper-banner">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <span
+              style={{
+                padding: '0.12rem 0.45rem',
+                borderRadius: '4px',
+                backgroundColor: 'rgba(99, 102, 241, 0.35)',
+                fontWeight: 700,
+                fontSize: '0.72rem',
+                letterSpacing: '0.03em'
+              }}
+            >
+              LIVE DEMO
+            </span>
+            <span>Open in an Incognito window to test real-time collaborative editing &amp; live cursors.</span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={handleCopyDemoInvite}
+              style={{
+                width: 'auto',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                padding: '0.24rem 0.65rem',
+                fontSize: '0.76rem',
+                fontWeight: 600,
+                borderRadius: '5px',
+                border: '1px solid rgba(165, 180, 252, 0.4)',
+                backgroundColor: copiedInvite ? 'rgba(34, 197, 94, 0.25)' : 'rgba(99, 102, 241, 0.28)',
+                color: copiedInvite ? '#86efac' : '#e0e7ff',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              {copiedInvite ? <Check size={13} /> : <Copy size={13} />}
+              <span>{copiedInvite ? 'Copied Invite Link!' : 'Copy Candidate Invite Link'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDemoBannerDismissed(true)}
+              aria-label="Dismiss demo banner"
+              title="Dismiss"
+              style={{
+                width: 'auto',
+                background: 'transparent',
+                border: 'none',
+                color: '#cbd5e1',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                padding: '0.15rem'
+              }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
       
       {userRole === 'INTERVIEWER' && (
         <div className="interviewer-controls-bar">
@@ -521,8 +767,11 @@ export const InterviewWorkspace = () => {
         </div>
       )}
       
-      <div className="workspace-main">
-        <div className="workspace-left">
+      <div ref={workspaceMainRef} className="workspace-main">
+        <div
+          className="workspace-left"
+          style={{ width: `${leftWidthPct}%` }}
+        >
           <ProblemPanel 
             problems={interview.problems} 
             activeProblemId={activeProblemId}
@@ -532,23 +781,60 @@ export const InterviewWorkspace = () => {
             onProblemAssigned={handleProblemAssigned}
           />
         </div>
+
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize problem panel and editor"
+          title="Drag to resize • Double-click to reset"
+          className={`split-handle split-handle-horizontal ${draggingPane === 'horizontal' ? 'active' : ''}`}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            setDraggingPane('horizontal');
+          }}
+          onDoubleClick={() => updateLeftPct(DEFAULT_LEFT_PCT)}
+        >
+          <div className="split-handle-grip" />
+        </div>
         
-        <div className="workspace-right">
-          <CodeEditor 
-            language={language}
-            setLanguage={handleUserLanguageChange}
-            yDoc={yDoc}
-            awareness={awareness}
-            remoteUsers={remoteUsers}
-            readOnly={(userRole !== 'INTERVIEWER' && editorLocked) || isCompleted}
-            activeProblem={interview?.problems?.find(p => p.id === activeProblemId)}
-          />
+        <div ref={workspaceRightRef} className="workspace-right">
+          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <CodeEditor 
+              language={language}
+              setLanguage={handleUserLanguageChange}
+              yDoc={yDoc}
+              awareness={awareness}
+              remoteUsers={remoteUsers}
+              readOnly={(userRole !== 'INTERVIEWER' && editorLocked) || isCompleted}
+              activeProblem={interview?.problems?.find(p => p.id === activeProblemId)}
+            />
+          </div>
+
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize code editor and execution console"
+            title="Drag to resize • Double-click to reset"
+            className={`split-handle split-handle-vertical ${draggingPane === 'vertical' ? 'active' : ''}`}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              setDraggingPane('vertical');
+            }}
+            onDoubleClick={() => updateConsolePct(DEFAULT_CONSOLE_PCT)}
+          >
+            <div className="split-handle-grip" />
+          </div>
+
           <ExecutionPanel 
             yDoc={yDoc}
             language={language}
             interviewId={interview.id}
             problemId={activeProblemId}
             disabled={isCompleted}
+            editorLocked={userRole !== 'INTERVIEWER' && editorLocked}
+            consoleHeight={`${consoleHeightPct}%`}
+            isExpanded={consoleHeightPct >= 52}
+            onToggleExpand={() => updateConsolePct(consoleHeightPct >= 52 ? DEFAULT_CONSOLE_PCT : 58)}
           />
         </div>
       </div>

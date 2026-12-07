@@ -4,14 +4,239 @@ import { interviewApi } from '../api/interviewApi';
 import { getSocket } from '../api/socketClient';
 
 const getStatusColor = (status) => {
-  if (status === 'Accepted') return 'var(--success-color, #22c55e)';
+  if (status === 'Accepted') return '#4ade80';
+  if (status === 'Time Limit Exceeded') return '#fbbf24';
   if (status === 'Processing' || status === 'Submitting...') return 'var(--text-muted)';
-  return 'var(--error-color, #ef4444)';
+  return '#f87171';
+};
+
+const getVerdictBadgeStyle = (status) => {
+  if (status === 'Accepted') {
+    return {
+      color: '#4ade80',
+      backgroundColor: 'rgba(34, 197, 94, 0.16)',
+      borderColor: 'rgba(34, 197, 94, 0.4)'
+    };
+  }
+  if (status === 'Time Limit Exceeded') {
+    return {
+      color: '#fbbf24',
+      backgroundColor: 'rgba(245, 158, 11, 0.16)',
+      borderColor: 'rgba(245, 158, 11, 0.4)'
+    };
+  }
+  if (status === 'Processing' || status === 'Submitting...') {
+    return {
+      color: '#cbd5e1',
+      backgroundColor: 'rgba(148, 163, 184, 0.16)',
+      borderColor: 'rgba(148, 163, 184, 0.35)'
+    };
+  }
+  return {
+    color: '#fca5a5',
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    borderColor: 'rgba(239, 68, 68, 0.4)'
+  };
+};
+
+const formatVerdictLabel = (status) => {
+  if (status === 'Time Limit Exceeded') return 'TLE';
+  return status || 'Unknown';
 };
 
 const formatMemoryKB = (memoryBytes) => {
-  if (!memoryBytes) return 'N/A';
-  return `${Math.round(memoryBytes / 1024)} KB`;
+  if (memoryBytes === null || memoryBytes === undefined) return 'N/A';
+  const kb = Number(memoryBytes);
+  if (!Number.isFinite(kb)) return 'N/A';
+  // Judge0 reports memory in KB; fall back if raw bytes > 512 MB equivalent
+  return kb >= 524288 ? `${Math.round(kb / 1024)} KB` : `${Math.round(kb)} KB`;
+};
+
+const isNonFatalWarning = (status, text) => {
+  if (!text || !String(text).trim()) return false;
+  if (status === 'Accepted') return true;
+  if (status === 'Wrong Answer' && /\bwarning:/i.test(text) && !/\berror:/i.test(text)) {
+    return true;
+  }
+  return false;
+};
+
+const CompilerOutputBlock = ({ status, text }) => {
+  const [expanded, setExpanded] = useState(false);
+
+  if (!text || !String(text).trim()) {
+    return null;
+  }
+
+  const warningOnly = isNonFatalWarning(status, text);
+
+  if (warningOnly) {
+    const lineCount = String(text).trim().split('\n').length;
+    return (
+      <div
+        style={{
+          marginTop: '0.55rem',
+          border: '1px solid rgba(245, 158, 11, 0.35)',
+          borderRadius: '6px',
+          backgroundColor: 'rgba(245, 158, 11, 0.08)',
+          overflow: 'hidden'
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setExpanded((prev) => !prev)}
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+            padding: '0.4rem 0.65rem',
+            background: 'transparent',
+            border: 'none',
+            color: '#fbbf24',
+            fontSize: '0.8rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+            textAlign: 'left'
+          }}
+        >
+          <span>⚠ Compiler Warnings ({lineCount} {lineCount === 1 ? 'line' : 'lines'})</span>
+          <span style={{ fontSize: '0.74rem', opacity: 0.9 }}>
+            {expanded ? 'Hide ▲' : 'Show ▼'}
+          </span>
+        </button>
+
+        {expanded && (
+          <pre
+            style={{
+              backgroundColor: 'rgba(15, 17, 26, 0.65)',
+              padding: '0.55rem 0.65rem',
+              borderTop: '1px solid rgba(245, 158, 11, 0.25)',
+              margin: 0,
+              whiteSpace: 'pre-wrap',
+              color: '#fcd34d',
+              fontSize: '0.8rem',
+              maxHeight: '150px',
+              overflowY: 'auto'
+            }}
+          >
+            {text}
+          </pre>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ marginTop: '0.55rem' }}>
+      <strong
+        style={{
+          color: 'var(--error-color, #ef4444)',
+          fontSize: '0.82rem',
+          display: 'block',
+          marginBottom: '0.25rem'
+        }}
+      >
+        stderr / compilation error:
+      </strong>
+      <pre
+        style={{
+          backgroundColor: 'rgba(239, 68, 68, 0.08)',
+          border: '1px solid rgba(239, 68, 68, 0.3)',
+          padding: '0.55rem 0.65rem',
+          borderRadius: '6px',
+          margin: 0,
+          whiteSpace: 'pre-wrap',
+          color: '#fca5a5',
+          fontSize: '0.82rem',
+          maxHeight: '160px',
+          overflowY: 'auto'
+        }}
+      >
+        {text}
+      </pre>
+    </div>
+  );
+};
+
+const ExecutionMetricsBar = ({ status, passedCount, totalCount, executionTimeMs, memoryBytes, extraLabel }) => {
+  const badgeStyle = getVerdictBadgeStyle(status);
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '0.5rem',
+        marginBottom: '0.7rem',
+        padding: '0.45rem 0.65rem',
+        borderRadius: '6px',
+        backgroundColor: 'rgba(255, 255, 255, 0.03)',
+        border: '1px solid var(--border-color, rgba(255,255,255,0.1))'
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+        <span
+          title={status}
+          style={{
+            padding: '0.18rem 0.55rem',
+            borderRadius: '9999px',
+            border: '1px solid',
+            fontSize: '0.78rem',
+            fontWeight: 700,
+            letterSpacing: '0.02em',
+            ...badgeStyle
+          }}
+        >
+          {formatVerdictLabel(status)}
+        </span>
+
+        {totalCount !== undefined && (
+          <span
+            style={{
+              padding: '0.16rem 0.5rem',
+              borderRadius: '5px',
+              backgroundColor: 'rgba(255,255,255,0.06)',
+              color: passedCount === totalCount && totalCount > 0 ? '#4ade80' : 'var(--text-main)',
+              fontSize: '0.78rem',
+              fontWeight: 600
+            }}
+          >
+            {passedCount} / {totalCount} Passed
+          </span>
+        )}
+
+        {extraLabel && (
+          <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+            {extraLabel}
+          </span>
+        )}
+      </div>
+
+      {(executionTimeMs != null || memoryBytes != null) && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+            color: 'var(--text-muted)',
+            fontSize: '0.78rem',
+            whiteSpace: 'nowrap'
+          }}
+        >
+          <span>
+            Runtime: <strong style={{ color: 'var(--text-main)' }}>{executionTimeMs != null ? `${executionTimeMs} ms` : 'N/A'}</strong>
+          </span>
+          <span>
+            Memory: <strong style={{ color: 'var(--text-main)' }}>{formatMemoryKB(memoryBytes)}</strong>
+          </span>
+        </div>
+      )}
+    </div>
+  );
 };
 
 const SubmissionBreakdown = ({ results, selectedIdx, onSelectCase }) => {
@@ -198,35 +423,10 @@ const SubmissionBreakdown = ({ results, selectedIdx, onSelectCase }) => {
                 </div>
               </div>
 
-              {selectedResult.stderr && (
-                <div style={{ marginTop: '0.55rem' }}>
-                  <strong
-                    style={{
-                      color: 'var(--error-color, #ef4444)',
-                      fontSize: '0.8rem',
-                      display: 'block',
-                      marginBottom: '0.25rem'
-                    }}
-                  >
-                    stderr / compilation error:
-                  </strong>
-                  <pre
-                    style={{
-                      backgroundColor: 'var(--bg-tertiary, #1e2130)',
-                      padding: '0.5rem',
-                      borderRadius: '4px',
-                      margin: 0,
-                      whiteSpace: 'pre-wrap',
-                      color: 'var(--error-color, #ef4444)',
-                      fontSize: '0.82rem',
-                      maxHeight: '140px',
-                      overflowY: 'auto'
-                    }}
-                  >
-                    {selectedResult.stderr}
-                  </pre>
-                </div>
-              )}
+              <CompilerOutputBlock
+                status={selectedResult.status}
+                text={selectedResult.stderr}
+              />
             </>
           )}
         </div>
@@ -235,7 +435,17 @@ const SubmissionBreakdown = ({ results, selectedIdx, onSelectCase }) => {
   );
 };
 
-export const ExecutionPanel = ({ yDoc, language, interviewId, problemId, disabled = false }) => {
+export const ExecutionPanel = ({
+  yDoc,
+  language,
+  interviewId,
+  problemId,
+  disabled = false,
+  editorLocked = false,
+  consoleHeight,
+  isExpanded: controlledExpanded,
+  onToggleExpand
+}) => {
   const [isRunning, setIsRunning] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [executionResult, setExecutionResult] = useState(null);
@@ -245,7 +455,9 @@ export const ExecutionPanel = ({ yDoc, language, interviewId, problemId, disable
   const [activeTab, setActiveTab] = useState('run'); // 'run' or 'submit'
   const [activeConsoleTab, setActiveConsoleTab] = useState('output'); // 'output', 'input', or 'submissions'
   const [customStdin, setCustomStdin] = useState('');
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [internalExpanded, setInternalExpanded] = useState(false);
+  const isExpanded = controlledExpanded !== undefined ? controlledExpanded : internalExpanded;
+  const isExecutionDisabled = disabled || editorLocked;
 
   // Submissions History State
   const [submissionsHistory, setSubmissionsHistory] = useState([]);
@@ -256,6 +468,8 @@ export const ExecutionPanel = ({ yDoc, language, interviewId, problemId, disable
 
   const manualCaseSelectedRef = useRef(false);
   const currentSubmissionIdRef = useRef(null);
+  const runCodeRef = useRef(null);
+  const submitCodeRef = useRef(null);
 
   // Reset per-problem console output & selection when active problem changes
   useEffect(() => {
@@ -434,6 +648,51 @@ export const ExecutionPanel = ({ yDoc, language, interviewId, problemId, disable
     (executionResult.stdout != null && executionResult.stdout !== '')
   );
 
+  runCodeRef.current = handleRunCode;
+  submitCodeRef.current = handleSubmitCode;
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.repeat) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key !== 'Enter') return;
+      if (isExecutionDisabled || isRunning || isSubmitting || !yDoc || !problemId) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.shiftKey) {
+        submitCodeRef.current?.();
+      } else {
+        runCodeRef.current?.();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
+  }, [isExecutionDisabled, isRunning, isSubmitting, yDoc, problemId]);
+
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
+  const runShortcutLabel = isMac ? '⌘+Enter' : 'Ctrl+Enter';
+  const submitShortcutLabel = isMac ? '⌘+Shift+Enter' : 'Ctrl+Shift+Enter';
+
+  const aggregateSubmitMetrics = React.useMemo(() => {
+    const results = submissionResult?.results;
+    if (!Array.isArray(results) || results.length === 0) {
+      return { maxTimeMs: null, maxMemoryBytes: null };
+    }
+    let maxTimeMs = null;
+    let maxMemoryBytes = null;
+    for (const r of results) {
+      if (r.executionTimeMs != null && (maxTimeMs === null || r.executionTimeMs > maxTimeMs)) {
+        maxTimeMs = r.executionTimeMs;
+      }
+      if (r.memoryBytes != null && (maxMemoryBytes === null || r.memoryBytes > maxMemoryBytes)) {
+        maxMemoryBytes = r.memoryBytes;
+      }
+    }
+    return { maxTimeMs, maxMemoryBytes };
+  }, [submissionResult]);
+
   const tabButtonStyle = (isActive) => ({
     width: 'auto',
     flex: '0 0 auto',
@@ -458,12 +717,11 @@ export const ExecutionPanel = ({ yDoc, language, interviewId, problemId, disable
       style={{
         display: 'flex',
         flexDirection: 'column',
-        borderTop: '1px solid var(--border-color)',
         backgroundColor: 'var(--bg-secondary)',
-        height: isExpanded ? '460px' : '260px',
-        minHeight: '240px',
-        maxHeight: isExpanded ? '75%' : '50%',
-        transition: 'height 0.2s ease-in-out'
+        height: consoleHeight || (isExpanded ? '460px' : '260px'),
+        minHeight: '160px',
+        maxHeight: consoleHeight ? '75%' : (isExpanded ? '75%' : '50%'),
+        transition: consoleHeight ? 'none' : 'height 0.2s ease-in-out'
       }}
     >
       {/* Single-Row Console Toolbar */}
@@ -483,7 +741,8 @@ export const ExecutionPanel = ({ yDoc, language, interviewId, problemId, disable
         <button
           className="btn btn-primary"
           onClick={handleRunCode}
-          disabled={disabled || isRunning || isSubmitting || !yDoc || !problemId}
+          disabled={isExecutionDisabled || isRunning || isSubmitting || !yDoc || !problemId}
+          title={editorLocked ? 'Editor is locked by interviewer' : `Run Code (${runShortcutLabel})`}
           style={{
             padding: '0.32rem 0.75rem',
             fontSize: '0.78rem',
@@ -492,13 +751,17 @@ export const ExecutionPanel = ({ yDoc, language, interviewId, problemId, disable
             flex: '0 0 auto'
           }}
         >
-          {isRunning ? 'Running...' : 'Run Code'}
+          <span>{isRunning ? 'Running...' : 'Run Code'}</span>
+          <kbd style={{ fontSize: '0.66rem', opacity: 0.78, fontFamily: 'inherit', fontWeight: 500 }}>
+            {isMac ? '⌘↵' : 'Ctrl+↵'}
+          </kbd>
         </button>
 
         <button
           className="btn btn-success"
           onClick={handleSubmitCode}
-          disabled={disabled || isRunning || isSubmitting || !yDoc || !problemId}
+          disabled={isExecutionDisabled || isRunning || isSubmitting || !yDoc || !problemId}
+          title={editorLocked ? 'Editor is locked by interviewer' : `Submit Solution (${submitShortcutLabel})`}
           style={{
             padding: '0.32rem 0.75rem',
             fontSize: '0.78rem',
@@ -506,13 +769,17 @@ export const ExecutionPanel = ({ yDoc, language, interviewId, problemId, disable
             color: 'white',
             border: 'none',
             borderRadius: '4px',
-            cursor: (disabled || isRunning || isSubmitting || !yDoc || !problemId) ? 'not-allowed' : 'pointer',
+            cursor: (isExecutionDisabled || isRunning || isSubmitting || !yDoc || !problemId) ? 'not-allowed' : 'pointer',
+            opacity: (isExecutionDisabled || isRunning || isSubmitting || !yDoc || !problemId) ? 0.55 : 1,
             whiteSpace: 'nowrap',
             width: 'auto',
             flex: '0 0 auto'
           }}
         >
-          {isSubmitting ? 'Evaluating...' : 'Submit'}
+          <span>{isSubmitting ? 'Evaluating...' : 'Submit'}</span>
+          <kbd style={{ fontSize: '0.66rem', opacity: 0.85, fontFamily: 'inherit', fontWeight: 500 }}>
+            {isMac ? '⌘⇧↵' : 'Ctrl+⇧+↵'}
+          </kbd>
         </button>
 
         {/* Separator */}
@@ -573,7 +840,7 @@ export const ExecutionPanel = ({ yDoc, language, interviewId, problemId, disable
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
           <button
             type="button"
-            onClick={() => setIsExpanded(!isExpanded)}
+            onClick={() => (onToggleExpand ? onToggleExpand() : setInternalExpanded((prev) => !prev))}
             style={{
               width: 'auto',
               flex: '0 0 auto',
@@ -669,33 +936,12 @@ export const ExecutionPanel = ({ yDoc, language, interviewId, problemId, disable
 
           {activeTab === 'run' && executionResult && (
             <div>
-              {/* Compact Header Row: Status & Time/Memory */}
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: '0.6rem',
-                  paddingBottom: '0.4rem',
-                  borderBottom: '1px solid var(--border-color, rgba(255,255,255,0.08))'
-                }}
-              >
-                <div
-                  style={{
-                    fontWeight: 'bold',
-                    fontSize: '0.9rem',
-                    color: getStatusColor(executionResult.status)
-                  }}
-                >
-                  Run Status: {executionResult.status}
-                </div>
-
-                {executionResult.executionTimeMs != null && (
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
-                    Time: {executionResult.executionTimeMs} ms | Memory: {formatMemoryKB(executionResult.memoryBytes)}
-                  </div>
-                )}
-              </div>
+              <ExecutionMetricsBar
+                status={executionResult.status}
+                executionTimeMs={executionResult.executionTimeMs}
+                memoryBytes={executionResult.memoryBytes}
+                extraLabel={executionResult.usedSampleTestCase ? 'Sample Run' : 'Custom Run'}
+              />
 
               {/* Responsive Horizontal Grid for Input, Expected Output, and Actual Output */}
               {hasAnyRunData && (
@@ -781,60 +1027,23 @@ export const ExecutionPanel = ({ yDoc, language, interviewId, problemId, disable
                 </div>
               )}
 
-              {/* Full-width stderr / compilation error below grid */}
-              {executionResult.stderr && (
-                <div style={{ marginTop: '0.4rem' }}>
-                  <strong style={{ color: 'var(--error-color, #ef4444)', fontSize: '0.85rem', display: 'block', marginBottom: '0.25rem' }}>
-                    stderr / compilation error:
-                  </strong>
-                  <pre
-                    style={{
-                      backgroundColor: 'var(--bg-tertiary, #1e2130)',
-                      padding: '0.5rem',
-                      borderRadius: '4px',
-                      margin: 0,
-                      whiteSpace: 'pre-wrap',
-                      color: 'var(--error-color, #ef4444)',
-                      fontSize: '0.85rem',
-                      maxHeight: '160px',
-                      overflowY: 'auto'
-                    }}
-                  >
-                    {executionResult.stderr}
-                  </pre>
-                </div>
-              )}
+              {/* Full-width stderr / compiler warnings below grid */}
+              <CompilerOutputBlock
+                status={executionResult.status}
+                text={executionResult.stderr}
+              />
             </div>
           )}
 
           {activeTab === 'submit' && submissionResult && (
             <div>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: '0.6rem',
-                  paddingBottom: '0.4rem',
-                  borderBottom: '1px solid var(--border-color, rgba(255,255,255,0.08))'
-                }}
-              >
-                <div
-                  style={{
-                    fontWeight: 'bold',
-                    fontSize: '0.9rem',
-                    color: getStatusColor(submissionResult.status)
-                  }}
-                >
-                  Submission Verdict: {submissionResult.status}
-                </div>
-
-                {submissionResult.totalCount !== undefined && (
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                    Tests Passed: {submissionResult.passedCount} / {submissionResult.totalCount}
-                  </div>
-                )}
-              </div>
+              <ExecutionMetricsBar
+                status={submissionResult.status}
+                passedCount={submissionResult.passedCount}
+                totalCount={submissionResult.totalCount}
+                executionTimeMs={aggregateSubmitMetrics.maxTimeMs}
+                memoryBytes={aggregateSubmitMetrics.maxMemoryBytes}
+              />
 
               {(submissionResult.status === 'Processing' || submissionResult.status === 'Submitting...') &&
                 (!submissionResult.results || submissionResult.results.length === 0) && (

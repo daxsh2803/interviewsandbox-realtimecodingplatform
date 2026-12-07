@@ -42,6 +42,23 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
+  const demoLogin = async () => {
+    const data = await apiClient('/auth/demo', {
+      method: 'POST',
+    });
+    setUser(data.user);
+    return data;
+  };
+
+  const demoCandidateJoin = async (interviewId) => {
+    const data = await apiClient('/auth/demo-candidate', {
+      method: 'POST',
+      body: { interviewId },
+    });
+    setUser(data.user);
+    return data;
+  };
+
   const logout = async () => {
     try {
       await apiClient('/auth/logout', { method: 'POST' });
@@ -57,6 +74,8 @@ export const AuthProvider = ({ children }) => {
     loading,
     login,
     register,
+    demoLogin,
+    demoCandidateJoin,
     logout,
   };
 

@@ -64,6 +64,35 @@ describe('Interview Endpoints', () => {
       expect(res.body.interview.id).toBe('int_1');
       expect(mockClient.query).toHaveBeenCalledWith('COMMIT');
     });
+
+    it('should accept custom duration_minutes and reject invalid duration_minutes', async () => {
+      const badRes = await authHeader(
+        request(app).post('/api/interviews')
+      ).send({ title: 'Short Int', duration_minutes: 2 });
+
+      expect(badRes.status).toBe(400);
+      expect(badRes.body.error).toMatch(/duration_minutes must be an integer between 5 and 240/i);
+
+      const mockClient = {
+        query: jest.fn(),
+        release: jest.fn()
+      };
+      mockClient.query
+        .mockResolvedValueOnce() // BEGIN
+        .mockResolvedValueOnce({
+          rows: [{ id: 'int_60', title: '60 Min Int', duration_minutes: 60 }]
+        })
+        .mockResolvedValueOnce()
+        .mockResolvedValueOnce();
+      db.pool.connect.mockResolvedValueOnce(mockClient);
+
+      const goodRes = await authHeader(
+        request(app).post('/api/interviews')
+      ).send({ title: '60 Min Int', duration_minutes: 60 });
+
+      expect(goodRes.status).toBe(201);
+      expect(goodRes.body.interview.duration_minutes).toBe(60);
+    });
   });
 
   describe('GET /api/interviews', () => {
@@ -502,6 +531,115 @@ describe('Interview Endpoints', () => {
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBe('Cannot modify a completed or cancelled interview');
+    });
+  });
+
+  describe('Server-Authoritative Timer Endpoints', () => {
+    it('should initialize timer_ends_at and broadcast interview:timer-updated when starting interview', async () => {
+      const { getIo } = require('../socket');
+      const mockEmit = jest.fn();
+      getIo.mockReturnValue({
+        to: jest.fn().mockReturnValue({ emit: mockEmit })
+      });
+
+      const timerEnd = new Date(Date.now() + 45 * 60 * 1000).toISOString();
+      db.query.mockImplementation((queryStr) => {
+        if (queryStr.includes('FROM interview_participants')) return Promise.resolve({ rows: [{ role: 'INTERVIEWER' }] });
+        if (queryStr.includes('UPDATE interviews SET status')) {
+          expect(queryStr).toContain('timer_ends_at');
+          return Promise.resolve({
+            rows: [{
+              id: 'int-timer-1',
+              status: 'IN_PROGRESS',
+              duration_minutes: 45,
+              started_at: new Date().toISOString(),
+              timer_ends_at: timerEnd
+            }]
+          });
+        }
+        if (queryStr.includes('status FROM interviews')) return Promise.resolve({ rows: [{ status: 'SCHEDULED', duration_minutes: 45 }] });
+        return Promise.resolve({ rows: [] });
+      });
+
+      const res = await authHeader(
+        request(app).patch('/api/interviews/int-timer-1/status')
+      ).send({ status: 'IN_PROGRESS' });
+
+      expect(res.status).toBe(200);
+      expect(res.body.interview.timer_ends_at).toBe(timerEnd);
+      expect(res.body.serverNow).toBeDefined();
+      expect(mockEmit).toHaveBeenCalledWith(
+        'interview:timer-updated',
+        expect.objectContaining({
+          interviewId: 'int-timer-1',
+          timer_ends_at: timerEnd,
+          duration_minutes: 45
+        })
+      );
+    });
+
+    it('should extend timer on live interview for INTERVIEWER and broadcast updated timer_ends_at', async () => {
+      const { getIo } = require('../socket');
+      const mockEmit = jest.fn();
+      getIo.mockReturnValue({
+        to: jest.fn().mockReturnValue({ emit: mockEmit })
+      });
+
+      const extendedEnd = new Date(Date.now() + 50 * 60 * 1000).toISOString();
+      db.query.mockImplementation((queryStr) => {
+        if (queryStr.includes('FROM interview_participants')) return Promise.resolve({ rows: [{ role: 'INTERVIEWER' }] });
+        if (queryStr.includes('UPDATE interviews')) {
+          return Promise.resolve({
+            rows: [{
+              id: 'int-timer-1',
+              status: 'IN_PROGRESS',
+              duration_minutes: 50,
+              started_at: new Date().toISOString(),
+              timer_ends_at: extendedEnd
+            }]
+          });
+        }
+        if (queryStr.includes('status FROM interviews')) return Promise.resolve({ rows: [{ status: 'IN_PROGRESS', duration_minutes: 45 }] });
+        return Promise.resolve({ rows: [] });
+      });
+
+      const res = await authHeader(
+        request(app).post('/api/interviews/int-timer-1/timer/extend')
+      ).send({ minutes: 5 });
+
+      expect(res.status).toBe(200);
+      expect(res.body.timer_ends_at).toBe(extendedEnd);
+      expect(res.body.duration_minutes).toBe(50);
+      expect(res.body.serverNow).toBeDefined();
+      expect(mockEmit).toHaveBeenCalledWith(
+        'interview:timer-updated',
+        expect.objectContaining({
+          interviewId: 'int-timer-1',
+          timer_ends_at: extendedEnd,
+          addedMinutes: 5
+        })
+      );
+    });
+
+    it('should reject timer extension for candidates or non-live interviews', async () => {
+      db.query.mockResolvedValueOnce({ rows: [{ role: 'CANDIDATE' }] });
+
+      const candRes = await authHeader(
+        request(app).post('/api/interviews/int-timer-1/timer/extend')
+      ).send({ minutes: 5 });
+      expect(candRes.status).toBe(403);
+
+      db.query.mockImplementation((queryStr) => {
+        if (queryStr.includes('FROM interview_participants')) return Promise.resolve({ rows: [{ role: 'INTERVIEWER' }] });
+        if (queryStr.includes('status FROM interviews')) return Promise.resolve({ rows: [{ status: 'SCHEDULED' }] });
+        return Promise.resolve({ rows: [] });
+      });
+
+      const schedRes = await authHeader(
+        request(app).post('/api/interviews/int-timer-1/timer/extend')
+      ).send({ minutes: 5 });
+      expect(schedRes.status).toBe(400);
+      expect(schedRes.body.error).toMatch(/IN_PROGRESS/i);
     });
   });
 });

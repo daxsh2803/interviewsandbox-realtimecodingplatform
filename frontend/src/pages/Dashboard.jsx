@@ -10,6 +10,7 @@ export const Dashboard = () => {
   const [error, setError] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
+  const [newDurationMinutes, setNewDurationMinutes] = useState(45);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState(null);
   const navigate = useNavigate();
@@ -40,9 +41,13 @@ export const Dashboard = () => {
     setCreateError(null);
 
     try {
-      const data = await interviewApi.createInterview({ title: newTitle.trim() });
+      const data = await interviewApi.createInterview({
+        title: newTitle.trim(),
+        duration_minutes: Number(newDurationMinutes) || 45
+      });
       setShowCreateModal(false);
       setNewTitle('');
+      setNewDurationMinutes(45);
       if (data?.interview?.id) {
         navigate(`/interviews/${data.interview.id}`);
       } else {
@@ -228,6 +233,22 @@ export const Dashboard = () => {
                     disabled={creating}
                     autoFocus
                   />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label" htmlFor="interview-duration">Interview Duration</label>
+                  <select
+                    id="interview-duration"
+                    className="form-input"
+                    value={newDurationMinutes}
+                    onChange={(e) => setNewDurationMinutes(Number(e.target.value))}
+                    disabled={creating}
+                  >
+                    <option value={30}>30 minutes</option>
+                    <option value={45}>45 minutes (Default)</option>
+                    <option value={60}>60 minutes</option>
+                    <option value={90}>90 minutes</option>
+                  </select>
                 </div>
 
                 <div style={{ display: 'flex', gap: '1rem', marginTop: '2rem' }}>

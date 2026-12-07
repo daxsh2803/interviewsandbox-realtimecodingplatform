@@ -19,6 +19,7 @@ router.post('/:id/participants', interviewerOnly, interviewController.addPartici
 router.post('/:id/problems', interviewerOnly, interviewController.assignProblem);
 router.delete('/:id/problems/:problemId', interviewerOnly, interviewController.removeProblem);
 router.patch('/:id/status', interviewerOnly, interviewController.updateStatus);
+router.post('/:id/timer/extend', interviewerOnly, interviewController.extendTimer);
 
 router.post('/:id/lock', interviewerOnly, interviewController.setLock);
 router.get('/:id/lock', requireParticipant, interviewController.getLock);

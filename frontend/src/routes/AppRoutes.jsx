@@ -1,5 +1,5 @@
-import React from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Routes, Route, Navigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import { MainLayout, ProtectedRoute } from '../layouts/MainLayout';
 import { Login } from '../pages/Login';
 import { Register } from '../pages/Register';
@@ -8,6 +8,57 @@ import { ProblemBank } from '../pages/ProblemBank';
 import { InterviewWorkspace } from '../pages/InterviewWorkspace';
 import { InterviewReport } from '../pages/InterviewReport';
 import { useAuth } from '../context/AuthContext';
+
+const DemoAwareInterviewRoute = ({ children }) => {
+  const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const { user, loading, demoCandidateJoin } = useAuth();
+  const [joiningDemo, setJoiningDemo] = useState(false);
+  const [demoJoinFailed, setDemoJoinFailed] = useState(false);
+
+  const isDemoInvite = searchParams.get('demoInvite') === '1';
+
+  useEffect(() => {
+    if (loading || user || !isDemoInvite || !id || joiningDemo || demoJoinFailed) {
+      return;
+    }
+
+    let cancelled = false;
+    setJoiningDemo(true);
+    demoCandidateJoin(id)
+      .catch(() => {
+        if (!cancelled) setDemoJoinFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setJoiningDemo(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, user, isDemoInvite, id, joiningDemo, demoJoinFailed, demoCandidateJoin]);
+
+  if (loading || joiningDemo || (!user && isDemoInvite && !demoJoinFailed)) {
+    return (
+      <div className="loader-container">
+        <div className="spinner"></div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  return children;
+};
+
+const SingularInterviewRedirect = () => {
+  const { id } = useParams();
+  const location = useLocation();
+  return <Navigate to={`/interviews/${id}${location.search || ''}`} replace />;
+};
 
 export const AppRoutes = () => {
   const { user, loading } = useAuth();
@@ -49,11 +100,12 @@ export const AppRoutes = () => {
       <Route
         path="/interviews/:id"
         element={
-          <ProtectedRoute>
+          <DemoAwareInterviewRoute>
             <InterviewWorkspace />
-          </ProtectedRoute>
+          </DemoAwareInterviewRoute>
         }
       />
+      <Route path="/interview/:id" element={<SingularInterviewRedirect />} />
       <Route
         path="/interviews/:id/report"
         element={

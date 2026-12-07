@@ -66,6 +66,13 @@ export const interviewApi = {
     });
   },
 
+  extendTimer: async (id, minutes = 5) => {
+    return apiClient(`/interviews/${id}/timer/extend`, {
+      method: 'POST',
+      body: { minutes }
+    });
+  },
+
   // History & Report APIs
   getReport: async (id) => {
     return apiClient(`/interviews/${id}/report`);
