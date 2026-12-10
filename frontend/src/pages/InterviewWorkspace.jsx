@@ -10,6 +10,8 @@ import { CodeEditor } from '../components/CodeEditor';
 import { ExecutionPanel } from '../components/ExecutionPanel';
 import { InviteParticipantModal } from '../components/InviteParticipantModal';
 import { InterviewerNotesDrawer } from '../components/InterviewerNotesDrawer';
+import { IntegrityDrawer } from '../components/IntegrityDrawer';
+import { CodePlayback } from '../components/CodePlayback';
 import { TestCaseManagerModal } from '../components/TestCaseManagerModal';
 import { useYjsProvider } from '../api/useYjsProvider';
 import { useAuth } from '../context/AuthContext';
@@ -64,7 +66,18 @@ export const InterviewWorkspace = () => {
   const [activities, setActivities] = useState([]);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [showNotesDrawer, setShowNotesDrawer] = useState(false);
+  const [showIntegrityDrawer, setShowIntegrityDrawer] = useState(false);
+  const [showPlaybackModal, setShowPlaybackModal] = useState(false);
+  const [playbackAvailable, setPlaybackAvailable] = useState(false);
   const [showTestCasesModal, setShowTestCasesModal] = useState(false);
+  const [integrityEvents, setIntegrityEvents] = useState([]);
+  const [integritySummary, setIntegritySummary] = useState({
+    tabSwitches: 0,
+    windowBlurs: 0,
+    largePastes: 0,
+    totalAwayMs: 0,
+    totalEvents: 0
+  });
   
   // Socket and Presence state
   const [socketStatus, setSocketStatus] = useState('Disconnected');
@@ -200,6 +213,24 @@ export const InterviewWorkspace = () => {
       if (!isMounted) return;
       setActivities(prev => [payload, ...prev].slice(0, 50));
     };
+    const handleIntegrityLogged = (ev) => {
+      if (!isMounted || !ev) return;
+      setIntegrityEvents((prev) => [...prev, ev]);
+      setIntegritySummary((prev) => {
+        const dur = Number(ev.metadata?.durationMs) || 0;
+        return {
+          tabSwitches: prev.tabSwitches + (ev.event_type === 'TAB_HIDDEN' ? 1 : 0),
+          windowBlurs: prev.windowBlurs + (ev.event_type === 'WINDOW_BLUR' ? 1 : 0),
+          largePastes: prev.largePastes + (ev.event_type === 'LARGE_PASTE' ? 1 : 0),
+          totalAwayMs: prev.totalAwayMs + ((ev.event_type === 'TAB_RETURNED' || ev.event_type === 'WINDOW_BLUR') ? dur : 0),
+          totalEvents: prev.totalEvents + 1
+        };
+      });
+    };
+    const handlePlaybackUpdated = () => {
+      if (!isMounted) return;
+      setPlaybackAvailable(true);
+    };
     const handleError = (payload) => {
       if (!isMounted) return;
       setError(payload?.message);
@@ -218,6 +249,8 @@ export const InterviewWorkspace = () => {
     activeSocket.on('interview:timer-updated', handleTimerUpdated);
     activeSocket.on('interview:ended', handleInterviewEnded);
     activeSocket.on('interview:activity', handleActivity);
+    activeSocket.on('interview:integrity-logged', handleIntegrityLogged);
+    activeSocket.on('interview:playback-updated', handlePlaybackUpdated);
     activeSocket.on('interview:error', handleError);
 
     const fetchInterviewAndConnect = async () => {
@@ -243,6 +276,23 @@ export const InterviewWorkspace = () => {
         const participant = fetchedInterview.participants?.find(p => p.id === meData?.user?.id);
         if (participant) {
           setUserRole(participant.role);
+          if (participant.role === 'INTERVIEWER') {
+            interviewApi.getIntegrityEvents(id)
+              .then((intData) => {
+                if (!isMounted) return;
+                setIntegrityEvents(intData?.events || []);
+                if (intData?.summary) setIntegritySummary(intData.summary);
+              })
+              .catch(() => {});
+            interviewApi.getPlayback(id)
+              .then((pbData) => {
+                if (!isMounted) return;
+                if ((pbData?.snapshots || []).length > 0) {
+                  setPlaybackAvailable(true);
+                }
+              })
+              .catch(() => {});
+          }
         }
         
         try {
@@ -303,11 +353,101 @@ export const InterviewWorkspace = () => {
       activeSocket.off('interview:timer-updated', handleTimerUpdated);
       activeSocket.off('interview:ended', handleInterviewEnded);
       activeSocket.off('interview:activity', handleActivity);
+      activeSocket.off('interview:integrity-logged', handleIntegrityLogged);
+      activeSocket.off('interview:playback-updated', handlePlaybackUpdated);
       activeSocket.off('interview:error', handleError);
       activeSocket.disconnect();
       setIsInterviewJoined(false);
     };
   }, [id]);
+
+  // Silent candidate integrity telemetry (active strictly for CANDIDATE while IN_PROGRESS)
+  const hiddenStartRef = useRef(null);
+  const lastVisibilityChangeRef = useRef(0);
+  const blurStartRef = useRef(null);
+  const lastPasteEmitRef = useRef(0);
+
+  useEffect(() => {
+    if (userRole !== 'CANDIDATE' || interview?.status !== 'IN_PROGRESS' || !isInterviewJoined) {
+      return;
+    }
+
+    const socket = getSocket();
+    if (!socket) return;
+
+    const handleVisibilityChange = () => {
+      const now = Date.now();
+      lastVisibilityChangeRef.current = now;
+      if (document.visibilityState === 'hidden') {
+        hiddenStartRef.current = now;
+        blurStartRef.current = null;
+        socket.emit('interview:integrity-event', {
+          eventType: 'TAB_HIDDEN',
+          metadata: {}
+        });
+      } else if (document.visibilityState === 'visible') {
+        const started = hiddenStartRef.current;
+        hiddenStartRef.current = null;
+        if (started) {
+          const durationMs = Math.max(0, now - started);
+          socket.emit('interview:integrity-event', {
+            eventType: 'TAB_RETURNED',
+            metadata: { durationMs }
+          });
+        }
+      }
+    };
+
+    const handleWindowBlur = () => {
+      const now = Date.now();
+      if (now - lastVisibilityChangeRef.current < 1000) return;
+      blurStartRef.current = now;
+    };
+
+    const handleWindowFocus = () => {
+      const now = Date.now();
+      if (now - lastVisibilityChangeRef.current < 1000) {
+        blurStartRef.current = null;
+        return;
+      }
+      const started = blurStartRef.current;
+      blurStartRef.current = null;
+      if (started) {
+        const durationMs = now - started;
+        if (durationMs >= 2000) {
+          socket.emit('interview:integrity-event', {
+            eventType: 'WINDOW_BLUR',
+            metadata: { durationMs }
+          });
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', handleWindowFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('focus', handleWindowFocus);
+    };
+  }, [userRole, interview?.status, isInterviewJoined]);
+
+  const handleCandidateLargePaste = useCallback((pasteMeta) => {
+    if (userRole !== 'CANDIDATE' || interviewRef.current?.status !== 'IN_PROGRESS' || !isInterviewJoined) {
+      return;
+    }
+    const now = Date.now();
+    if (now - lastPasteEmitRef.current < 1000) return;
+    lastPasteEmitRef.current = now;
+    const socket = getSocket();
+    if (socket) {
+      socket.emit('interview:integrity-event', {
+        eventType: 'LARGE_PASTE',
+        metadata: pasteMeta
+      });
+    }
+  }, [userRole, isInterviewJoined]);
 
   const handleLanguageHydrated = useCallback((hydratedLang, probId) => {
     if (!hydratedLang || !probId) return;
@@ -634,7 +774,10 @@ export const InterviewWorkspace = () => {
 
           <button
             type="button"
-            onClick={() => setShowNotesDrawer(prev => !prev)}
+            onClick={() => {
+              setShowIntegrityDrawer(false);
+              setShowNotesDrawer(prev => !prev);
+            }}
             style={{
               border: '1px solid',
               borderColor: showNotesDrawer ? 'var(--primary, #6366f1)' : 'var(--border-color)',
@@ -643,8 +786,67 @@ export const InterviewWorkspace = () => {
               cursor: 'pointer'
             }}
           >
-            Notes
+            Scorecard &amp; Notes
           </button>
+
+          {(() => {
+            const flagCount = (integritySummary.tabSwitches || 0) + (integritySummary.windowBlurs || 0) + (integritySummary.largePastes || 0);
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNotesDrawer(false);
+                  setShowIntegrityDrawer(prev => !prev);
+                }}
+                style={{
+                  border: '1px solid',
+                  borderColor: showIntegrityDrawer
+                    ? 'var(--primary, #6366f1)'
+                    : (flagCount > 0 ? 'rgba(245, 158, 11, 0.45)' : 'var(--border-color)'),
+                  backgroundColor: showIntegrityDrawer
+                    ? 'rgba(99, 102, 241, 0.18)'
+                    : 'rgba(255, 255, 255, 0.05)',
+                  color: showIntegrityDrawer ? '#a5b4fc' : 'var(--text-main)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem'
+                }}
+                title="View silent proctoring and integrity telemetry"
+              >
+                <span>Integrity</span>
+                <span
+                  style={{
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    padding: '0.05rem 0.4rem',
+                    borderRadius: '9999px',
+                    backgroundColor: flagCount > 0 ? 'rgba(245, 158, 11, 0.22)' : 'rgba(148, 163, 184, 0.18)',
+                    color: flagCount > 0 ? '#fbbf24' : '#cbd5e1'
+                  }}
+                >
+                  {flagCount}
+                </span>
+              </button>
+            );
+          })()}
+
+          {playbackAvailable && (
+            <button
+              type="button"
+              onClick={() => setShowPlaybackModal(true)}
+              style={{
+                border: '1px solid',
+                borderColor: showPlaybackModal ? 'var(--primary, #6366f1)' : 'var(--border-color)',
+                backgroundColor: showPlaybackModal ? 'rgba(99, 102, 241, 0.18)' : 'rgba(255, 255, 255, 0.05)',
+                color: showPlaybackModal ? '#a5b4fc' : 'var(--text-main)',
+                cursor: 'pointer'
+              }}
+              title="Open Code Timeline Playback"
+            >
+              Playback
+            </button>
+          )}
 
           <button
             type="button"
@@ -750,6 +952,12 @@ export const InterviewWorkspace = () => {
             onClose={() => setShowNotesDrawer(false)}
             interviewId={id}
           />
+          <IntegrityDrawer
+            isOpen={showIntegrityDrawer}
+            onClose={() => setShowIntegrityDrawer(false)}
+            events={integrityEvents}
+            summary={integritySummary}
+          />
           <TestCaseManagerModal
             isOpen={showTestCasesModal}
             onClose={() => setShowTestCasesModal(false)}
@@ -758,12 +966,100 @@ export const InterviewWorkspace = () => {
             isCompleted={isCompleted}
             currentUserId={user?.id}
           />
+          {showPlaybackModal && (
+            <div
+              style={{
+                position: 'fixed',
+                inset: 0,
+                backgroundColor: 'rgba(0, 0, 0, 0.72)',
+                backdropFilter: 'blur(6px)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                zIndex: 1000,
+                padding: '1.25rem'
+              }}
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setShowPlaybackModal(false);
+              }}
+            >
+              <div
+                className="glass-card"
+                style={{
+                  width: '100%',
+                  maxWidth: '920px',
+                  maxHeight: '90vh',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  padding: '1.25rem',
+                  gap: '0.9rem',
+                  overflowY: 'auto'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.1rem' }}>Code Timeline Playback</h3>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                      {interview?.problems?.find((p) => p.id === activeProblemId)?.title || 'Active Problem'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowPlaybackModal(false)}
+                    aria-label="Close playback modal"
+                    style={{
+                      width: 'auto',
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--text-muted)',
+                      cursor: 'pointer',
+                      padding: '0.2rem'
+                    }}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                <CodePlayback interviewId={id} problemId={activeProblemId} height="380px" />
+              </div>
+            </div>
+          )}
         </>
       )}
 
       {isCompleted && (
-        <div style={{ padding: '0.5rem 1rem', background: 'var(--error-color)', color: 'white', textAlign: 'center', fontWeight: 'bold' }}>
-          This interview has ended.
+        <div
+          style={{
+            padding: '0.5rem 1rem',
+            background: 'var(--error-color, #991b1b)',
+            color: 'white',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '0.75rem',
+            fontWeight: 'bold'
+          }}
+        >
+          <span>This interview has ended.</span>
+          {userRole === 'INTERVIEWER' && (
+            <button
+              type="button"
+              onClick={() => navigate(`/interviews/${id}/report`)}
+              style={{
+                width: 'auto',
+                padding: '0.2rem 0.65rem',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                borderRadius: '5px',
+                border: '1px solid rgba(255, 255, 255, 0.35)',
+                backgroundColor: 'rgba(255, 255, 255, 0.14)',
+                color: '#ffffff',
+                cursor: 'pointer'
+              }}
+            >
+              View Report
+            </button>
+          )}
         </div>
       )}
       
@@ -807,6 +1103,7 @@ export const InterviewWorkspace = () => {
               remoteUsers={remoteUsers}
               readOnly={(userRole !== 'INTERVIEWER' && editorLocked) || isCompleted}
               activeProblem={interview?.problems?.find(p => p.id === activeProblemId)}
+              onLargePaste={handleCandidateLargePaste}
             />
           </div>
 

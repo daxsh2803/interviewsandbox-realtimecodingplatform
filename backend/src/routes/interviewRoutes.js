@@ -44,14 +44,19 @@ router.post('/:id/problems/:problemId/test-cases', interviewerOnly, testCaseCont
 router.delete('/:id/problems/:problemId/test-cases/:testCaseId', interviewerOnly, testCaseController.deleteTestCase);
 
 const reportController = require('../controllers/reportController');
+const integrityController = require('../controllers/integrityController');
 
-// Report & History APIs
-router.get('/:id/report', requireParticipant, reportController.getInterviewReport);
-router.get('/:id/history', requireParticipant, reportController.getInterviewReport); // Alias for now
+// Report, Evaluation, Integrity, & Playback APIs
+router.get('/:id/report', interviewerOnly, reportController.getInterviewReport);
+router.get('/:id/history', interviewerOnly, reportController.getInterviewReport); // Alias
 router.get('/:id/submissions', requireParticipant, submissionController.getSubmissions);
 router.get('/:id/snapshots', requireParticipant, reportController.getSnapshots);
+router.get('/:id/playback', interviewerOnly, reportController.getPlayback);
+router.get('/:id/integrity-events', interviewerOnly, integrityController.getIntegrityEvents);
 
-// Interviewer Notes APIs
+// Interviewer Evaluation & Notes APIs
+router.get('/:id/evaluation', interviewerOnly, reportController.getEvaluation);
+router.put('/:id/evaluation', interviewerOnly, reportController.upsertEvaluation);
 router.get('/:id/notes', interviewerOnly, reportController.getNotes);
 router.put('/:id/notes', interviewerOnly, reportController.upsertNotes);
 

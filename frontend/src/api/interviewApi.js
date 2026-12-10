@@ -98,6 +98,26 @@ export const interviewApi = {
     });
   },
 
+  getIntegrityEvents: async (id) => {
+    return apiClient(`/interviews/${id}/integrity-events`);
+  },
+
+  getEvaluation: async (id) => {
+    return apiClient(`/interviews/${id}/evaluation`);
+  },
+
+  upsertEvaluation: async (id, data) => {
+    return apiClient(`/interviews/${id}/evaluation`, {
+      method: 'PUT',
+      body: data
+    });
+  },
+
+  getPlayback: async (id, problemId) => {
+    const query = problemId ? `?problemId=${encodeURIComponent(problemId)}` : '';
+    return apiClient(`/interviews/${id}/playback${query}`);
+  },
+
   // Test Case Management APIs (INTERVIEWER only)
   getTestCases: async (interviewId, problemId) => {
     return apiClient(`/interviews/${interviewId}/problems/${problemId}/test-cases`);

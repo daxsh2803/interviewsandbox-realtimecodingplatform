@@ -51,6 +51,9 @@ const initSocket = (httpServer) => {
       cleanupAwarenessForSocket(socket);
 
       socket.leave(roomName);
+      if (role === 'INTERVIEWER') {
+        socket.leave(`${roomName}:interviewers`);
+      }
 
       // Sync clear to prevent double-decrement race condition with disconnect
       socket.data.interviewId = null;
@@ -147,8 +150,11 @@ const initSocket = (httpServer) => {
         socket.data.interviewId = interviewId;
         socket.data.role = role;
 
-        // Join room
+        // Join room (and interviewer-only sub-room for private telemetry/updates)
         socket.join(roomName);
+        if (role === 'INTERVIEWER') {
+          socket.join(`${roomName}:interviewers`);
+        }
 
         socket.emit('interview:joined', {
           message: 'Successfully joined the interview room',
@@ -246,6 +252,65 @@ const initSocket = (httpServer) => {
         });
       } catch (err) {
         console.error('Socket interview:timer-extend error:', err);
+      }
+    });
+
+    // Silent candidate integrity telemetry -> persisted + emitted ONLY to interviewers
+    socket.on('interview:integrity-event', async (payload) => {
+      try {
+        if (!payload || typeof payload !== 'object') return;
+        const { interviewId, userId, role } = socket.data;
+        if (!interviewId || !userId || role !== 'CANDIDATE') {
+          return;
+        }
+
+        const {
+          ALLOWED_INTEGRITY_EVENTS,
+          sanitizeIntegrityMetadata,
+        } = require('./controllers/integrityController');
+
+        const eventType = payload.eventType;
+        if (!ALLOWED_INTEGRITY_EVENTS.includes(eventType)) {
+          return;
+        }
+
+        // Light per-socket rate limit (max 25 events per 30s) to prevent flooding DB
+        const now = Date.now();
+        if (!Array.isArray(socket.data.integrityTimestamps)) {
+          socket.data.integrityTimestamps = [];
+        }
+        socket.data.integrityTimestamps = socket.data.integrityTimestamps.filter(
+          (ts) => now - ts < 30000
+        );
+        if (socket.data.integrityTimestamps.length >= 25) {
+          return;
+        }
+        socket.data.integrityTimestamps.push(now);
+
+        const statusRes = await db.query(
+          'SELECT status FROM interviews WHERE id = $1',
+          [interviewId]
+        );
+        if (!statusRes?.rows?.length || statusRes.rows[0].status !== 'IN_PROGRESS') {
+          return;
+        }
+
+        const metadata = sanitizeIntegrityMetadata(eventType, payload.metadata);
+        const insertRes = await db.query(
+          `INSERT INTO interview_integrity_events (interview_id, user_id, event_type, metadata)
+           VALUES ($1, $2, $3, $4)
+           RETURNING id, interview_id, user_id, event_type, metadata, created_at`,
+          [interviewId, userId, eventType, JSON.stringify(metadata)]
+        );
+
+        const savedEvent = insertRes?.rows?.[0];
+        if (savedEvent) {
+          io.to(`interview:${interviewId}:interviewers`).emit('interview:integrity-logged', {
+            ...savedEvent,
+          });
+        }
+      } catch (err) {
+        console.error('Socket interview:integrity-event error:', err);
       }
     });
 

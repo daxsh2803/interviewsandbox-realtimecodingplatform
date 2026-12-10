@@ -40,6 +40,11 @@ class DocsMap extends Map {
     if (this.manager) {
       this.manager.hydratedDocs.clear();
       this.manager.loadingDocs.clear();
+      for (const timer of this.manager.pendingSnapshotTimers.values()) {
+        clearTimeout(timer);
+      }
+      this.manager.pendingSnapshotTimers.clear();
+      this.manager.lastSnapshotValues.clear();
     }
   }
 }
@@ -60,6 +65,16 @@ class YjsManager {
 
     // Map of "interviewId:problemId" -> NodeJS.Timeout
     this.pendingCleanups = new Map();
+
+    // Playback snapshot throttling state: Map of "interviewId:problemId" -> NodeJS.Timeout / last saved value
+    this.pendingSnapshotTimers = new Map();
+    this.lastSnapshotValues = new Map();
+    this.snapshotIntervalMs = options.snapshotIntervalMs ?? (
+      process.env.PLAYBACK_SNAPSHOT_INTERVAL_MS !== undefined
+        ? Number(process.env.PLAYBACK_SNAPSHOT_INTERVAL_MS)
+        : 10000
+    );
+    this.snapshotEnabled = options.snapshotEnabled !== false;
 
     // In-flight hydration deduplication: Map of "interviewId:problemId" -> Promise<Y.Doc>
     this.loadingDocs = new Map();
@@ -320,11 +335,90 @@ class YjsManager {
     if (this.docSockets.has(docId)) {
       this.docSockets.get(docId).add(socketId);
 
-      if (this.pendingCleanups.has(docId)) {
-        clearTimeout(this.pendingCleanups.get(docId));
-        this.pendingCleanups.delete(docId);
-      }
+    if (this.pendingCleanups.has(docId)) {
+      clearTimeout(this.pendingCleanups.get(docId));
+      this.pendingCleanups.delete(docId);
     }
+  }
+}
+
+  async _resolveDocLanguage(interviewId, problemId) {
+    let lang = 'javascript';
+    try {
+      const client = this.redisClient;
+      if (client && client.isOpen && typeof client.get === 'function') {
+        const cached = await client.get(getLanguageRedisKey(interviewId, problemId));
+        if (cached && ALLOWED_EDITOR_LANGUAGES.includes(cached)) {
+          return cached;
+        }
+      }
+    } catch (e) {}
+    try {
+      const db = require('./db');
+      const res = await db.query(
+        'SELECT language FROM interview_problems WHERE interview_id = $1 AND problem_id = $2 LIMIT 1',
+        [interviewId, problemId]
+      );
+      if (res?.rows?.[0]?.language) {
+        lang = normalizeLanguage(res.rows[0].language);
+      }
+    } catch (e) {}
+    return lang;
+  }
+
+  scheduleIntervalSnapshot(interviewId, problemId, doc) {
+    if (
+      this.isClosed ||
+      !this.snapshotEnabled ||
+      !Number.isFinite(this.snapshotIntervalMs) ||
+      this.snapshotIntervalMs <= 0 ||
+      !interviewId ||
+      !problemId ||
+      !doc ||
+      doc.isDestroyed
+    ) {
+      return;
+    }
+
+    const docId = `${interviewId}:${problemId}`;
+    if (this.pendingSnapshotTimers.has(docId)) {
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      this.pendingSnapshotTimers.delete(docId);
+      if (this.isClosed || !doc || doc.isDestroyed || !this.docs.has(docId)) return;
+
+      try {
+        const code = doc.getText('sourceCode').toString();
+        const language = await this._resolveDocLanguage(interviewId, problemId);
+        const lastSaved = this.lastSnapshotValues.get(docId);
+
+        if (lastSaved && lastSaved.code === code && lastSaved.language === language) {
+          return;
+        }
+
+        const { captureCodeSnapshot } = require('./services/playbackSnapshotService');
+        const result = await captureCodeSnapshot({
+          interviewId,
+          problemId,
+          code,
+          language,
+          triggerType: 'INTERVAL',
+        });
+
+        if (result?.captured) {
+          this.lastSnapshotValues.set(docId, { code, language });
+        }
+      } catch (err) {
+        // Ignore snapshot errors in timer loop
+      }
+    }, this.snapshotIntervalMs);
+
+    if (typeof timer.unref === 'function') {
+      timer.unref();
+    }
+    this.pendingSnapshotTimers.set(docId, timer);
   }
 
   cleanupSocketFromDocs(socketId) {
@@ -333,6 +427,10 @@ class YjsManager {
         sockets.delete(socketId);
 
         if (sockets.size === 0) {
+          if (this.pendingSnapshotTimers.has(docId)) {
+            clearTimeout(this.pendingSnapshotTimers.get(docId));
+            this.pendingSnapshotTimers.delete(docId);
+          }
           if (!this.pendingCleanups.has(docId)) {
             const ttl = process.env.YJS_DOC_CLEANUP_TTL_MS || 300000;
 
@@ -384,6 +482,11 @@ class YjsManager {
               this.docSockets.delete(docId);
               this.pendingCleanups.delete(docId);
               this.hydratedDocs.delete(docId);
+              if (this.pendingSnapshotTimers.has(docId)) {
+                clearTimeout(this.pendingSnapshotTimers.get(docId));
+                this.pendingSnapshotTimers.delete(docId);
+              }
+              this.lastSnapshotValues.delete(docId);
             }, ttl);
 
             this.pendingCleanups.set(docId, timer);
@@ -616,6 +719,9 @@ class YjsManager {
         // Apply update to server document (will trigger _bindDocUpdates -> publishUpdate + persistUpdate)
         Y.applyUpdate(doc, updateArray);
 
+        // Throttled playback snapshot (at most once per 10s per doc when code changed and interview is IN_PROGRESS)
+        this.scheduleIntervalSnapshot(interviewId, problemId, doc);
+
         // Broadcast update to everyone else in the interview room
         socket.to(`interview:${interviewId}`).emit('yjs:update', {
           interviewId,
@@ -789,6 +895,19 @@ class YjsManager {
           language: normalized,
           updatedBy: socket.data.userId || null,
         });
+
+        const doc = this.docs.get(`${interviewId}:${problemId}`);
+        if (doc && !doc.isDestroyed) {
+          const { captureCodeSnapshot } = require('./services/playbackSnapshotService');
+          await captureCodeSnapshot({
+            interviewId,
+            problemId,
+            code: doc.getText('sourceCode').toString(),
+            language: normalized,
+            triggerType: 'LANGUAGE_CHANGE',
+            metadata: { language: normalized },
+          });
+        }
       } catch (err) {
         console.error('interview:language-change error:', err);
       }
@@ -819,6 +938,12 @@ class YjsManager {
       clearTimeout(timer);
     }
     this.pendingCleanups.clear();
+
+    for (const timer of this.pendingSnapshotTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.pendingSnapshotTimers.clear();
+    this.lastSnapshotValues.clear();
 
     for (const doc of this.docs.values()) {
       if (doc && !doc.isDestroyed) {

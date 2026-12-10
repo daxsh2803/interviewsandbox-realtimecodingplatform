@@ -196,4 +196,101 @@ describe('Socket.io Real-Time Transport', () => {
       done();
     });
   });
+
+  it('should persist candidate integrity event and broadcast ONLY to interviewer sockets', async () => {
+    const interviewerToken = jwt.sign({ userId: 'int-user' }, config.jwtSecret);
+    const candidateToken = jwt.sign({ userId: 'cand-user' }, config.jwtSecret);
+
+    db.query.mockImplementation((queryStr) => {
+      if (queryStr.includes('FROM interview_participants ip')) {
+        // Alternate based on query params handled below
+        return Promise.resolve({ rows: [] });
+      }
+      if (queryStr.includes('SELECT status FROM interviews')) {
+        return Promise.resolve({ rows: [{ status: 'IN_PROGRESS' }] });
+      }
+      if (queryStr.includes('INSERT INTO interview_integrity_events')) {
+        return Promise.resolve({
+          rows: [{
+            id: 'ev-1',
+            interview_id: 'int-telemetry',
+            user_id: 'cand-user',
+            event_type: 'LARGE_PASTE',
+            metadata: { charCount: 120, lineCount: 6, preview: 'function solve() {}' },
+            created_at: new Date().toISOString()
+          }]
+        });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+
+    db.query.mockImplementation((queryStr, params) => {
+      if (queryStr.includes('FROM interview_participants ip')) {
+        const uid = params?.[1];
+        return Promise.resolve({
+          rows: [{ role: uid === 'int-user' ? 'INTERVIEWER' : 'CANDIDATE', status: 'IN_PROGRESS' }]
+        });
+      }
+      if (queryStr.includes('SELECT status FROM interviews')) {
+        return Promise.resolve({ rows: [{ status: 'IN_PROGRESS' }] });
+      }
+      if (queryStr.includes('INSERT INTO interview_integrity_events')) {
+        return Promise.resolve({
+          rows: [{
+            id: 'ev-1',
+            interview_id: 'int-telemetry',
+            user_id: 'cand-user',
+            event_type: 'LARGE_PASTE',
+            metadata: { charCount: 120, lineCount: 6, preview: 'function solve() {}' },
+            created_at: new Date().toISOString()
+          }]
+        });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+
+    const interviewerSocket = new Client(`http://localhost:${port}`, {
+      extraHeaders: { Cookie: `auth_token=${interviewerToken}` }
+    });
+    const candidateSocket = new Client(`http://localhost:${port}`, {
+      extraHeaders: { Cookie: `auth_token=${candidateToken}` }
+    });
+
+    try {
+      await Promise.all([
+        new Promise((resolve) => {
+          interviewerSocket.on('interview:joined', resolve);
+          interviewerSocket.on('connect', () => interviewerSocket.emit('interview:join', { interviewId: 'int-telemetry' }));
+        }),
+        new Promise((resolve) => {
+          candidateSocket.on('interview:joined', resolve);
+          candidateSocket.on('connect', () => candidateSocket.emit('interview:join', { interviewId: 'int-telemetry' }));
+        })
+      ]);
+
+      let candidateReceivedAlert = false;
+      candidateSocket.on('interview:integrity-logged', () => {
+        candidateReceivedAlert = true;
+      });
+
+      const loggedEvent = await new Promise((resolve) => {
+        interviewerSocket.on('interview:integrity-logged', resolve);
+        candidateSocket.emit('interview:integrity-event', {
+          eventType: 'LARGE_PASTE',
+          metadata: { charCount: 120, lineCount: 6, preview: 'function solve() {}' }
+        });
+      });
+
+      // Wait briefly to confirm candidate does not receive integrity telemetry
+      await new Promise((r) => setTimeout(r, 60));
+
+      expect(loggedEvent.event_type).toBe('LARGE_PASTE');
+      expect(loggedEvent.metadata.charCount).toBe(120);
+      expect(candidateReceivedAlert).toBe(false);
+    } finally {
+      interviewerSocket.disconnect();
+      candidateSocket.disconnect();
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  });
 });

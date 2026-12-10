@@ -1,8 +1,27 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import Editor from '@monaco-editor/react';
+import { Printer, ShieldAlert, ShieldCheck, ChevronDown, ChevronUp } from 'lucide-react';
 import { interviewApi } from '../api/interviewApi';
 import { getSocket } from '../api/socketClient';
 import { useAuth } from '../context/AuthContext';
+import { CodePlayback } from '../components/CodePlayback';
+import { formatDurationHuman, formatIntegrityEventDescription } from '../components/IntegrityDrawer';
+
+const CRITERIA = [
+  { key: 'problem_solving', label: 'Problem Solving' },
+  { key: 'code_quality', label: 'Code Quality' },
+  { key: 'edge_cases', label: 'Edge Cases' },
+  { key: 'communication', label: 'Communication' }
+];
+
+const RECOMMENDATION_STYLES = {
+  STRONG_HIRE: { label: 'STRONG HIRE', color: '#4ade80', bg: 'rgba(34, 197, 94, 0.2)', border: 'rgba(34, 197, 94, 0.45)' },
+  HIRE: { label: 'HIRE', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.18)', border: 'rgba(56, 189, 248, 0.45)' },
+  LEAN_HIRE: { label: 'LEAN HIRE', color: '#fbbf24', bg: 'rgba(245, 158, 11, 0.18)', border: 'rgba(245, 158, 11, 0.45)' },
+  NO_HIRE: { label: 'NO HIRE', color: '#f87171', bg: 'rgba(239, 68, 68, 0.18)', border: 'rgba(239, 68, 68, 0.45)' },
+  UNDECIDED: { label: 'UNDECIDED', color: '#94a3b8', bg: 'rgba(148, 163, 184, 0.16)', border: 'rgba(148, 163, 184, 0.35)' }
+};
 
 const getStatusColor = (status) => {
   if (status === 'Accepted') return '#4ade80';
@@ -11,8 +30,21 @@ const getStatusColor = (status) => {
 };
 
 const formatMemoryKB = (memoryBytes) => {
-  if (!memoryBytes) return 'N/A';
-  return `${Math.round(memoryBytes / 1024)} KB`;
+  if (memoryBytes === null || memoryBytes === undefined) return 'N/A';
+  const kb = Number(memoryBytes);
+  if (!Number.isFinite(kb)) return 'N/A';
+  return kb >= 524288 ? `${Math.round(kb / 1024)} KB` : `${Math.round(kb)} KB`;
+};
+
+const formatActualDuration = (interview) => {
+  if (!interview) return 'N/A';
+  if (interview.started_at && interview.ended_at) {
+    const ms = new Date(interview.ended_at).getTime() - new Date(interview.started_at).getTime();
+    if (Number.isFinite(ms) && ms > 0) {
+      return formatDurationHuman(ms);
+    }
+  }
+  return `${interview.duration_minutes || 45}m scheduled`;
 };
 
 const cardStyle = {
@@ -26,7 +58,7 @@ const cardStyle = {
 const ReportTestBreakdown = ({ results = [], selectedIdx, onSelectCase }) => {
   if (!Array.isArray(results) || results.length === 0) {
     return (
-      <div style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+      <div className="report-muted" style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
         No per-test-case details recorded for this submission.
       </div>
     );
@@ -109,7 +141,7 @@ const ReportTestBreakdown = ({ results = [], selectedIdx, onSelectCase }) => {
                 : `Case ${selected.index ?? safeIdx + 1}`}{' '}
               — {selected.status}
             </span>
-            <span style={{ color: 'var(--text-muted)', fontFamily: 'monospace', fontSize: '0.78rem' }}>
+            <span className="report-muted" style={{ color: 'var(--text-muted)', fontFamily: 'monospace', fontSize: '0.78rem' }}>
               Time: {selected.executionTimeMs != null ? `${selected.executionTimeMs} ms` : 'N/A'} | Memory:{' '}
               {formatMemoryKB(selected.memoryBytes)}
             </span>
@@ -117,6 +149,7 @@ const ReportTestBreakdown = ({ results = [], selectedIdx, onSelectCase }) => {
 
           {selected.isHidden ? (
             <div
+              className="report-muted"
               style={{
                 color: 'var(--text-muted)',
                 fontSize: '0.82rem',
@@ -137,67 +170,28 @@ const ReportTestBreakdown = ({ results = [], selectedIdx, onSelectCase }) => {
                 }}
               >
                 <div style={{ minWidth: 0 }}>
-                  <strong style={{ color: 'var(--text-muted)', fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem' }}>
+                  <strong className="report-muted" style={{ color: 'var(--text-muted)', fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem' }}>
                     Input
                   </strong>
-                  <pre
-                    style={{
-                      backgroundColor: 'rgba(0, 0, 0, 0.35)',
-                      padding: '0.5rem',
-                      borderRadius: '4px',
-                      margin: 0,
-                      whiteSpace: 'pre-wrap',
-                      fontFamily: 'monospace',
-                      fontSize: '0.82rem',
-                      color: 'var(--text-main)',
-                      maxHeight: '140px',
-                      overflowY: 'auto'
-                    }}
-                  >
+                  <pre className="report-code-block" style={{ backgroundColor: 'rgba(0, 0, 0, 0.35)', padding: '0.5rem', borderRadius: '4px', margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.82rem', maxHeight: '140px', overflowY: 'auto' }}>
                     {selected.input ?? ''}
                   </pre>
                 </div>
 
                 <div style={{ minWidth: 0 }}>
-                  <strong style={{ color: 'var(--text-muted)', fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem' }}>
+                  <strong className="report-muted" style={{ color: 'var(--text-muted)', fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem' }}>
                     Expected Output
                   </strong>
-                  <pre
-                    style={{
-                      backgroundColor: 'rgba(0, 0, 0, 0.35)',
-                      padding: '0.5rem',
-                      borderRadius: '4px',
-                      margin: 0,
-                      whiteSpace: 'pre-wrap',
-                      fontFamily: 'monospace',
-                      fontSize: '0.82rem',
-                      color: 'var(--text-main)',
-                      maxHeight: '140px',
-                      overflowY: 'auto'
-                    }}
-                  >
+                  <pre className="report-code-block" style={{ backgroundColor: 'rgba(0, 0, 0, 0.35)', padding: '0.5rem', borderRadius: '4px', margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.82rem', maxHeight: '140px', overflowY: 'auto' }}>
                     {selected.expectedOutput ?? ''}
                   </pre>
                 </div>
 
                 <div style={{ minWidth: 0 }}>
-                  <strong style={{ color: 'var(--text-muted)', fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem' }}>
+                  <strong className="report-muted" style={{ color: 'var(--text-muted)', fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem' }}>
                     Actual Output
                   </strong>
-                  <pre
-                    style={{
-                      backgroundColor: 'rgba(0, 0, 0, 0.35)',
-                      padding: '0.5rem',
-                      borderRadius: '4px',
-                      margin: 0,
-                      whiteSpace: 'pre-wrap',
-                      fontFamily: 'monospace',
-                      fontSize: '0.82rem',
-                      color: 'var(--text-main)',
-                      maxHeight: '140px',
-                      overflowY: 'auto'
-                    }}
-                  >
+                  <pre className="report-code-block" style={{ backgroundColor: 'rgba(0, 0, 0, 0.35)', padding: '0.5rem', borderRadius: '4px', margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.82rem', maxHeight: '140px', overflowY: 'auto' }}>
                     {selected.actualOutput ?? ''}
                   </pre>
                 </div>
@@ -206,22 +200,9 @@ const ReportTestBreakdown = ({ results = [], selectedIdx, onSelectCase }) => {
               {selected.stderr && (
                 <div style={{ marginTop: '0.6rem' }}>
                   <strong style={{ color: '#f87171', fontSize: '0.78rem', display: 'block', marginBottom: '0.25rem' }}>
-                    stderr / compilation error
+                    stderr / compilation output
                   </strong>
-                  <pre
-                    style={{
-                      backgroundColor: 'rgba(0, 0, 0, 0.35)',
-                      padding: '0.5rem',
-                      borderRadius: '4px',
-                      margin: 0,
-                      whiteSpace: 'pre-wrap',
-                      fontFamily: 'monospace',
-                      fontSize: '0.82rem',
-                      color: '#f87171',
-                      maxHeight: '140px',
-                      overflowY: 'auto'
-                    }}
-                  >
+                  <pre className="report-code-block" style={{ backgroundColor: 'rgba(0, 0, 0, 0.35)', padding: '0.5rem', borderRadius: '4px', margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.82rem', color: '#f87171', maxHeight: '140px', overflowY: 'auto' }}>
                     {selected.stderr}
                   </pre>
                 </div>
@@ -241,54 +222,60 @@ export const InterviewReport = () => {
 
   const [report, setReport] = useState(null);
   const [submissions, setSubmissions] = useState([]);
-  const [snapshots, setSnapshots] = useState([]);
-  const [userRole, setUserRole] = useState(null);
+  const [activeProblemTabId, setActiveProblemTabId] = useState(null);
+  const [integrityOpen, setIntegrityOpen] = useState(false);
 
   const [expandedSubId, setExpandedSubId] = useState(null);
   const [selectedCaseBySub, setSelectedCaseBySub] = useState({});
 
-  const [notes, setNotes] = useState('');
-  const [savedNotes, setSavedNotes] = useState('');
-  const [isSavingNotes, setIsSavingNotes] = useState(false);
-  const [notesSaved, setNotesSaved] = useState(false);
-  const [notesError, setNotesError] = useState(null);
+  // Editable scorecard form state on report page
+  const [evalForm, setEvalForm] = useState({
+    problem_solving: null,
+    code_quality: null,
+    edge_cases: null,
+    communication: null,
+    recommendation: 'UNDECIDED',
+    summary_notes: ''
+  });
+  const [savedEvalSnapshot, setSavedEvalSnapshot] = useState('');
+  const [isSavingEval, setIsSavingEval] = useState(false);
+  const [evalSaved, setEvalSaved] = useState(false);
+  const [evalError, setEvalError] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const fetchReport = useCallback(async () => {
     try {
-      const reportData = await interviewApi.getReport(id);
+      const [reportData, subsData] = await Promise.all([
+        interviewApi.getReport(id),
+        interviewApi.getSubmissions(id)
+      ]);
       setReport(reportData);
-
-      const participant = reportData.participants?.find((p) => p.id === user?.id);
-      const resolvedRole = participant?.role || null;
-      setUserRole(resolvedRole);
-
-      const requests = [
-        interviewApi.getSubmissions(id),
-        interviewApi.getSnapshots(id)
-      ];
-
-      if (resolvedRole === 'INTERVIEWER') {
-        requests.push(interviewApi.getNotes(id));
-      }
-
-      const [subsData, snapsData, notesData] = await Promise.all(requests);
       setSubmissions(subsData?.submissions || []);
-      setSnapshots(snapsData?.snapshots || []);
 
-      if (resolvedRole === 'INTERVIEWER') {
-        const fetchedNotes = notesData?.notes ?? reportData.notes ?? '';
-        setNotes(fetchedNotes);
-        setSavedNotes(fetchedNotes);
+      const probs = reportData?.problems || [];
+      if (probs.length > 0) {
+        setActiveProblemTabId((prev) => (prev && probs.some((p) => p.id === prev) ? prev : probs[0].id));
       }
+
+      const ev = reportData?.evaluation || {};
+      const nextEval = {
+        problem_solving: ev.problem_solving ?? null,
+        code_quality: ev.code_quality ?? null,
+        edge_cases: ev.edge_cases ?? null,
+        communication: ev.communication ?? null,
+        recommendation: ev.recommendation || 'UNDECIDED',
+        summary_notes: ev.summary_notes ?? reportData?.notes ?? ''
+      };
+      setEvalForm(nextEval);
+      setSavedEvalSnapshot(JSON.stringify(nextEval));
     } catch (err) {
       setError(err.message || 'Failed to fetch report');
     } finally {
       setLoading(false);
     }
-  }, [id, user?.id]);
+  }, [id]);
 
   useEffect(() => {
     fetchReport();
@@ -324,28 +311,31 @@ export const InterviewReport = () => {
     }
   };
 
-  const handleSaveNotes = async () => {
-    if (userRole !== 'INTERVIEWER' || isSavingNotes) return;
-    setIsSavingNotes(true);
-    setNotesError(null);
-    setNotesSaved(false);
+  const handleSaveEvaluation = async () => {
+    if (isSavingEval) return;
+    setIsSavingEval(true);
+    setEvalError(null);
+    setEvalSaved(false);
     try {
-      const res = await interviewApi.updateNotes(id, notes);
-      const persisted = res?.notes ?? notes;
-      setSavedNotes(persisted);
-      setNotesSaved(true);
-      setTimeout(() => setNotesSaved(false), 2000);
+      const res = await interviewApi.upsertEvaluation(id, evalForm);
+      const ev = res?.evaluation || evalForm;
+      const persisted = {
+        problem_solving: ev.problem_solving ?? null,
+        code_quality: ev.code_quality ?? null,
+        edge_cases: ev.edge_cases ?? null,
+        communication: ev.communication ?? null,
+        recommendation: ev.recommendation || 'UNDECIDED',
+        summary_notes: ev.summary_notes || ''
+      };
+      setEvalForm(persisted);
+      setSavedEvalSnapshot(JSON.stringify(persisted));
+      setReport((prev) => prev ? { ...prev, evaluation: ev } : prev);
+      setEvalSaved(true);
+      setTimeout(() => setEvalSaved(false), 2000);
     } catch (err) {
-      setNotesError(err.message || 'Failed to save notes');
+      setEvalError(err.message || 'Failed to save scorecard');
     } finally {
-      setIsSavingNotes(false);
-    }
-  };
-
-  const handleNotesKeyDown = (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      handleSaveNotes();
+      setIsSavingEval(false);
     }
   };
 
@@ -361,7 +351,7 @@ export const InterviewReport = () => {
     return (
       <div className="flex-center min-h-screen">
         <div className="glass-card" style={{ textAlign: 'center' }}>
-          <h2>Unable to Load Report</h2>
+          <h2>Unable to Load Executive Report</h2>
           <div className="alert alert-error">{error}</div>
           <button
             type="button"
@@ -378,21 +368,63 @@ export const InterviewReport = () => {
 
   if (!report) return null;
 
-  const isInterviewer = userRole === 'INTERVIEWER';
-  const isNotesDirty = notes !== savedNotes;
-  const problemById = new Map((report.problems || []).map((p) => [p.id, p]));
+  const currentParticipant = report.participants?.find((p) => p.id === user?.id);
+  if (currentParticipant && currentParticipant.role !== 'INTERVIEWER') {
+    return (
+      <div className="flex-center min-h-screen">
+        <div className="glass-card" style={{ textAlign: 'center' }}>
+          <h2>Interviewer Access Only</h2>
+          <p className="alert alert-error">
+            Post-interview evaluation reports, scorecards, and integrity logs are restricted to interviewers.
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: 'auto', margin: '0 auto' }}
+            onClick={() => navigate('/dashboard')}
+          >
+            &larr; Return to Dashboard
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const isEvalDirty = JSON.stringify(evalForm) !== savedEvalSnapshot;
+  const problems = report.problems || [];
+  const activeProblem = problems.find((p) => p.id === activeProblemTabId) || problems[0] || null;
+  const activeProblemSubmissions = activeProblem
+    ? submissions.filter((s) => s.problem_id === activeProblem.id)
+    : submissions;
+
+  const recStyle = RECOMMENDATION_STYLES[evalForm.recommendation] || RECOMMENDATION_STYLES.UNDECIDED;
+  const ratedValues = CRITERIA.map((c) => evalForm[c.key]).filter((v) => v !== null && v !== undefined);
+  const averageScore = ratedValues.length > 0
+    ? (ratedValues.reduce((a, b) => a + b, 0) / ratedValues.length).toFixed(1)
+    : null;
 
   const totalSubmissions = report.stats?.submission_count ?? submissions.length;
   const acceptedSubmissions = report.stats?.accepted_count ?? submissions.filter((s) => s.status === 'Accepted').length;
-  const problemsAssigned = report.stats?.problems_assigned ?? (report.problems?.length || 0);
-  const problemsSolved = report.stats?.problems_solved ?? new Set(submissions.filter((s) => s.status === 'Accepted').map((s) => s.problem_id)).size;
+  const problemsAssigned = report.stats?.problems_assigned ?? problems.length;
+  const problemsSolved = report.stats?.problems_solved ?? 0;
   const passRate = report.stats?.pass_rate ?? (totalSubmissions > 0 ? Math.round((acceptedSubmissions / totalSubmissions) * 100) : 0);
 
+  const integritySummary = report.integrity?.summary || {};
+  const integrityEvents = report.integrity?.events || [];
+  const integrityFlagsCount =
+    (integritySummary.tabSwitches || 0) +
+    (integritySummary.windowBlurs || 0) +
+    (integritySummary.largePastes || 0);
+
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: 'var(--bg-dark)', color: 'var(--text-main)', padding: '2rem 1.5rem' }}>
-      <div style={{ maxWidth: '1080px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-        {/* Header */}
+    <div
+      className="report-page"
+      style={{ minHeight: '100vh', backgroundColor: 'var(--bg-dark)', color: 'var(--text-main)', padding: '2rem 1.5rem' }}
+    >
+      <div style={{ maxWidth: '1120px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+        {/* Executive Report Header */}
         <div
+          className="report-card"
           style={{
             ...cardStyle,
             display: 'flex',
@@ -402,14 +434,43 @@ export const InterviewReport = () => {
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' }}>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.4rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap', marginBottom: '0.45rem' }}>
                 <h1 style={{ fontSize: '1.6rem', margin: 0 }}>{report.interview.title}</h1>
                 <span className={`status-badge status-${report.interview.status.toLowerCase()}`}>
                   {report.interview.status}
                 </span>
+                <span
+                  style={{
+                    padding: '0.2rem 0.65rem',
+                    borderRadius: '9999px',
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.03em',
+                    color: recStyle.color,
+                    backgroundColor: recStyle.bg,
+                    border: `1px solid ${recStyle.border}`
+                  }}
+                >
+                  {recStyle.label}
+                </span>
+                {averageScore && (
+                  <span
+                    style={{
+                      padding: '0.2rem 0.6rem',
+                      borderRadius: '9999px',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      backgroundColor: 'rgba(99, 102, 241, 0.2)',
+                      color: '#a5b4fc',
+                      border: '1px solid rgba(99, 102, 241, 0.4)'
+                    }}
+                  >
+                    Avg Score: {averageScore} / 5
+                  </span>
+                )}
               </div>
-              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-                <span>Created: {new Date(report.interview.created_at || report.interview.scheduled_at).toLocaleString()}</span>
+              <div className="report-muted" style={{ fontSize: '0.82rem', color: 'var(--text-muted)', display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                <span>Duration: <strong>{formatActualDuration(report.interview)}</strong></span>
                 {report.interview.started_at && (
                   <span>Started: {new Date(report.interview.started_at).toLocaleString()}</span>
                 )}
@@ -419,13 +480,12 @@ export const InterviewReport = () => {
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+            <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 onClick={() => navigate('/dashboard')}
                 style={{
                   width: 'auto',
-                  flex: '0 0 auto',
                   padding: '0.45rem 0.85rem',
                   fontSize: '0.84rem',
                   fontWeight: 500,
@@ -441,24 +501,41 @@ export const InterviewReport = () => {
               </button>
               <button
                 type="button"
-                className="btn btn-primary"
                 onClick={() => navigate(`/interviews/${id}`)}
                 style={{
                   width: 'auto',
-                  flex: '0 0 auto',
-                  padding: '0.45rem 0.9rem',
+                  padding: '0.45rem 0.85rem',
+                  fontSize: '0.84rem',
+                  fontWeight: 500,
+                  borderRadius: 'var(--radius-md)',
+                  border: '1px solid var(--border-color)',
+                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                  color: 'var(--text-main)',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                Workspace
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => window.print()}
+                style={{
+                  width: 'auto',
+                  padding: '0.45rem 0.95rem',
                   fontSize: '0.84rem',
                   whiteSpace: 'nowrap'
                 }}
               >
-                Open Workspace
+                <Printer size={15} />
+                <span>Export PDF</span>
               </button>
             </div>
           </div>
 
-          {/* Participant Pills */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', paddingTop: '0.5rem', borderTop: '1px solid var(--border-color)' }}>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginRight: '0.25rem' }}>Participants:</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', paddingTop: '0.55rem', borderTop: '1px solid var(--border-color)' }}>
+            <span className="report-muted" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginRight: '0.25rem' }}>Participants:</span>
             {(report.participants || []).map((p) => (
               <span
                 key={p.id}
@@ -495,284 +572,496 @@ export const InterviewReport = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
             gap: '1rem'
           }}
         >
-          <div style={cardStyle}>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.35rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Status
+          <div className="report-card" style={cardStyle}>
+            <div className="report-muted" style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.35rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              Scorecard Average
             </div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 700 }}>
-              {report.interview.status}
+            <div style={{ fontSize: '1.35rem', fontWeight: 700, color: averageScore ? '#a5b4fc' : 'var(--text-main)' }}>
+              {averageScore ? `${averageScore} / 5.0` : 'Unrated'}
             </div>
           </div>
 
-          <div style={cardStyle}>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.35rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <div className="report-card" style={cardStyle}>
+            <div className="report-muted" style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.35rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               Problems Solved / Assigned
             </div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 700 }}>
-              {problemsSolved} <span style={{ color: 'var(--text-muted)', fontWeight: 500, fontSize: '1rem' }}>/ {problemsAssigned}</span>
+            <div style={{ fontSize: '1.35rem', fontWeight: 700 }}>
+              {problemsSolved} <span className="report-muted" style={{ color: 'var(--text-muted)', fontWeight: 500, fontSize: '1rem' }}>/ {problemsAssigned}</span>
             </div>
           </div>
 
-          <div style={cardStyle}>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.35rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Total Submissions
-            </div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 700 }}>
-              {totalSubmissions}
-            </div>
-          </div>
-
-          <div style={cardStyle}>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.35rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <div className="report-card" style={cardStyle}>
+            <div className="report-muted" style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.35rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               Accepted Submissions
             </div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 700, color: acceptedSubmissions > 0 ? '#4ade80' : 'var(--text-main)' }}>
-              {acceptedSubmissions} <span style={{ color: 'var(--text-muted)', fontWeight: 500, fontSize: '0.9rem' }}>({passRate}%)</span>
+            <div style={{ fontSize: '1.35rem', fontWeight: 700, color: acceptedSubmissions > 0 ? '#4ade80' : 'var(--text-main)' }}>
+              {acceptedSubmissions} / {totalSubmissions} <span className="report-muted" style={{ color: 'var(--text-muted)', fontWeight: 500, fontSize: '0.9rem' }}>({passRate}%)</span>
+            </div>
+          </div>
+
+          <div className="report-card" style={cardStyle}>
+            <div className="report-muted" style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.35rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              Integrity Flags
+            </div>
+            <div style={{ fontSize: '1.35rem', fontWeight: 700, color: integrityFlagsCount > 0 ? '#fbbf24' : '#4ade80' }}>
+              {integrityFlagsCount}
             </div>
           </div>
         </div>
 
-        {/* Submissions & Per-Test-Case Breakdown */}
-        <div style={cardStyle}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <h2 style={{ fontSize: '1.15rem', margin: 0 }}>Submissions & Test Case Breakdown</h2>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              {submissions.length} {submissions.length === 1 ? 'submission' : 'submissions'}
+        {/* Structured Evaluation Scorecard & Private Notes */}
+        <div className="report-card" style={cardStyle}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div>
+              <h2 style={{ fontSize: '1.15rem', margin: 0 }}>Structured Evaluation Scorecard &amp; Notes</h2>
+              <div className="report-muted" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                Interviewer-only assessment rubric and hiring recommendation
+              </div>
+            </div>
+            <span className="no-print" style={{ fontSize: '0.78rem', color: isEvalDirty ? '#fbbf24' : (evalSaved ? '#4ade80' : 'var(--text-muted)') }}>
+              {isSavingEval ? 'Saving...' : isEvalDirty ? 'Unsaved changes' : evalSaved ? 'Saved' : 'All changes saved'}
             </span>
           </div>
 
-          {submissions.length === 0 ? (
-            <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-              No submissions recorded during this interview.
-            </p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-              {submissions.map((sub) => {
-                const isExpanded = expandedSubId === sub.id;
-                const prob = problemById.get(sub.problem_id);
-                const passed = sub.passed_count ?? sub.passed_tests ?? 0;
-                const total = sub.total_count ?? sub.total_tests ?? 0;
+          {evalError && (
+            <div className="alert alert-error no-print" style={{ marginBottom: '0.85rem', padding: '0.55rem 0.75rem' }}>
+              {evalError}
+            </div>
+          )}
 
-                return (
-                  <div
-                    key={sub.id}
-                    style={{
-                      border: '1px solid var(--border-color)',
-                      borderRadius: '8px',
-                      backgroundColor: 'rgba(15, 17, 26, 0.45)',
-                      overflow: 'hidden'
-                    }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleToggleSubmission(sub)}
-                      style={{
-                        width: '100%',
-                        padding: '0.75rem 1rem',
-                        background: 'transparent',
-                        border: 'none',
-                        color: 'var(--text-main)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '0.75rem',
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                        flexWrap: 'wrap'
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                        <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>
-                          {prob?.title || 'Assigned Problem'}
-                        </span>
-                        <span style={{ fontWeight: 700, fontSize: '0.85rem', color: getStatusColor(sub.status) }}>
-                          {sub.status}
-                        </span>
-                        <span style={{ fontFamily: 'monospace', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                          {passed} / {total} passed
-                        </span>
-                        <span
-                          style={{
-                            padding: '0.12rem 0.45rem',
-                            borderRadius: '4px',
-                            backgroundColor: 'rgba(255, 255, 255, 0.06)',
-                            color: 'var(--text-muted)',
-                            fontSize: '0.75rem'
-                          }}
-                        >
-                          {sub.language}
-                        </span>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
-                        <span>{new Date(sub.created_at).toLocaleString()}</span>
-                        <span>{isExpanded ? '▼' : '▶'}</span>
-                      </div>
-                    </button>
-
-                    {isExpanded && (
-                      <div
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
+            {CRITERIA.map(({ key, label }) => (
+              <div
+                key={key}
+                style={{
+                  padding: '0.65rem 0.8rem',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-color)',
+                  backgroundColor: 'rgba(15, 17, 26, 0.45)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '0.5rem'
+                }}
+              >
+                <span style={{ fontSize: '0.86rem', fontWeight: 600 }}>{label}</span>
+                <div style={{ display: 'flex', gap: '0.25rem' }}>
+                  {[1, 2, 3, 4, 5].map((score) => {
+                    const active = evalForm[key] === score;
+                    return (
+                      <button
+                        key={score}
+                        type="button"
+                        onClick={() => setEvalForm((prev) => ({ ...prev, [key]: active ? null : score }))}
                         style={{
-                          padding: '0.85rem 1rem 1rem',
-                          borderTop: '1px solid var(--border-color)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '0.9rem'
+                          width: '26px',
+                          height: '26px',
+                          borderRadius: '5px',
+                          border: '1px solid',
+                          borderColor: active ? 'var(--primary, #6366f1)' : 'rgba(255,255,255,0.14)',
+                          backgroundColor: active ? 'var(--primary, #6366f1)' : 'rgba(255,255,255,0.04)',
+                          color: active ? '#ffffff' : 'var(--text-muted)',
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          cursor: 'pointer'
                         }}
                       >
-                        <ReportTestBreakdown
-                          results={sub.results}
-                          selectedIdx={selectedCaseBySub[sub.id] ?? 0}
-                          onSelectCase={(idx) =>
-                            setSelectedCaseBySub((prev) => ({ ...prev, [sub.id]: idx }))
-                          }
-                        />
+                        {score}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
 
-                        <div>
-                          <strong style={{ color: 'var(--text-muted)', fontSize: '0.78rem', display: 'block', marginBottom: '0.35rem' }}>
-                            Submitted Code (Read-Only)
-                          </strong>
-                          <pre
-                            style={{
-                              backgroundColor: 'rgba(0, 0, 0, 0.4)',
-                              padding: '0.75rem',
-                              borderRadius: '6px',
-                              border: '1px solid var(--border-color)',
-                              margin: 0,
-                              whiteSpace: 'pre-wrap',
-                              fontFamily: 'monospace',
-                              fontSize: '0.83rem',
-                              color: 'var(--text-main)',
-                              maxHeight: '260px',
-                              overflowY: 'auto'
-                            }}
-                          >
-                            <code>{sub.source_code || '// Source code unavailable'}</code>
-                          </pre>
-                        </div>
-                      </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.9rem' }}>
+            <span className="report-muted" style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginRight: '0.25rem' }}>
+              Recommendation:
+            </span>
+            {Object.entries(RECOMMENDATION_STYLES).map(([recId, styleObj]) => {
+              const active = evalForm.recommendation === recId;
+              return (
+                <button
+                  key={recId}
+                  type="button"
+                  onClick={() => setEvalForm((prev) => ({ ...prev, recommendation: recId }))}
+                  style={{
+                    width: 'auto',
+                    padding: '0.25rem 0.65rem',
+                    borderRadius: '9999px',
+                    border: '1px solid',
+                    borderColor: active ? styleObj.border : 'var(--border-color)',
+                    backgroundColor: active ? styleObj.bg : 'rgba(255,255,255,0.04)',
+                    color: active ? styleObj.color : 'var(--text-muted)',
+                    fontSize: '0.74rem',
+                    fontWeight: active ? 700 : 500,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {styleObj.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <textarea
+            value={evalForm.summary_notes}
+            onChange={(e) => setEvalForm((prev) => ({ ...prev, summary_notes: e.target.value }))}
+            placeholder="Write structured evaluation summary and hiring rationale..."
+            style={{
+              width: '100%',
+              minHeight: '120px',
+              boxSizing: 'border-box',
+              backgroundColor: 'rgba(15, 17, 26, 0.7)',
+              color: 'var(--text-main)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '6px',
+              padding: '0.75rem',
+              fontFamily: 'monospace',
+              fontSize: '0.85rem',
+              lineHeight: 1.5,
+              resize: 'vertical',
+              marginBottom: '0.75rem'
+            }}
+          />
+
+          <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleSaveEvaluation}
+              disabled={isSavingEval || !isEvalDirty}
+              style={{
+                width: 'auto',
+                padding: '0.45rem 1rem',
+                fontSize: '0.84rem'
+              }}
+            >
+              {isSavingEval ? 'Saving...' : 'Save Scorecard'}
+            </button>
+          </div>
+        </div>
+
+        {/* Integrity Telemetry Summary & Collapsible Log */}
+        <div className="report-card" style={cardStyle}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.85rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              {integrityFlagsCount > 0 ? <ShieldAlert size={18} color="#fbbf24" /> : <ShieldCheck size={18} color="#4ade80" />}
+              <h2 style={{ fontSize: '1.15rem', margin: 0 }}>Integrity Telemetry</h2>
+            </div>
+
+            <button
+              type="button"
+              className="no-print"
+              onClick={() => setIntegrityOpen((prev) => !prev)}
+              style={{
+                width: 'auto',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                padding: '0.35rem 0.75rem',
+                borderRadius: '6px',
+                border: '1px solid var(--border-color)',
+                backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                color: 'var(--text-main)',
+                fontSize: '0.8rem',
+                cursor: 'pointer'
+              }}
+            >
+              <span>{integrityOpen ? 'Hide Event Log' : `Show Event Log (${integrityEvents.length})`}</span>
+              {integrityOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+            </button>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem' }}>
+            <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(15, 17, 26, 0.45)' }}>
+              <div className="report-muted" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Tab Switches</div>
+              <div style={{ fontSize: '1.1rem', fontWeight: 700, color: (integritySummary.tabSwitches || 0) > 0 ? '#fbbf24' : 'var(--text-main)' }}>
+                {integritySummary.tabSwitches || 0}
+              </div>
+            </div>
+            <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(15, 17, 26, 0.45)' }}>
+              <div className="report-muted" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Window Focus Loss</div>
+              <div style={{ fontSize: '1.1rem', fontWeight: 700, color: (integritySummary.windowBlurs || 0) > 0 ? '#fbbf24' : 'var(--text-main)' }}>
+                {integritySummary.windowBlurs || 0}
+              </div>
+            </div>
+            <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(15, 17, 26, 0.45)' }}>
+              <div className="report-muted" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Time Away</div>
+              <div style={{ fontSize: '1.1rem', fontWeight: 700 }}>
+                {formatDurationHuman(integritySummary.totalAwayMs || 0)}
+              </div>
+            </div>
+            <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(15, 17, 26, 0.45)' }}>
+              <div className="report-muted" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Large Pastes</div>
+              <div style={{ fontSize: '1.1rem', fontWeight: 700, color: (integritySummary.largePastes || 0) > 0 ? '#fbbf24' : 'var(--text-main)' }}>
+                {integritySummary.largePastes || 0}
+              </div>
+            </div>
+          </div>
+
+          {integrityOpen && (
+            <div style={{ marginTop: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+              {integrityEvents.length === 0 ? (
+                <div className="report-muted" style={{ color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                  No integrity events recorded during this session.
+                </div>
+              ) : (
+                integrityEvents.map((ev, idx) => (
+                  <div
+                    key={ev.id || idx}
+                    style={{
+                      padding: '0.5rem 0.75rem',
+                      borderRadius: '6px',
+                      border: '1px solid var(--border-color)',
+                      backgroundColor: 'rgba(15, 17, 26, 0.5)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.25rem'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <span>
+                        <strong style={{ color: ev.event_type === 'TAB_RETURNED' ? '#94a3b8' : '#fbbf24' }}>
+                          {ev.event_type}
+                        </strong>{' '}
+                        — {formatIntegrityEventDescription(ev)}
+                      </span>
+                      <span className="report-muted" style={{ color: 'var(--text-muted)' }}>
+                        {new Date(ev.created_at).toLocaleTimeString()}
+                      </span>
+                    </div>
+                    {ev.event_type === 'LARGE_PASTE' && ev.metadata?.preview && (
+                      <pre className="report-code-block" style={{ margin: 0, padding: '0.4rem 0.55rem', borderRadius: '4px', backgroundColor: 'rgba(0,0,0,0.35)', fontSize: '0.74rem', whiteSpace: 'pre-wrap' }}>
+                        {ev.metadata.preview}
+                      </pre>
                     )}
                   </div>
-                );
-              })}
+                ))
+              )}
             </div>
           )}
         </div>
 
-        {/* Private Interviewer Notes (Strictly INTERVIEWER-only) */}
-        {isInterviewer && (
-          <div style={cardStyle}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <div>
-                <h2 style={{ fontSize: '1.15rem', margin: 0 }}>Interviewer Notes</h2>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-                  Private — only visible to interviewers
-                </div>
-              </div>
-              <span style={{ fontSize: '0.78rem', color: isNotesDirty ? '#fbbf24' : (notesSaved ? '#4ade80' : 'var(--text-muted)') }}>
-                {isSavingNotes ? 'Saving...' : isNotesDirty ? 'Unsaved changes' : notesSaved ? 'Saved' : 'All changes saved'}
-              </span>
-            </div>
+        {/* Assigned Problems: Final Code, Submission Metrics & Code Timeline Playback */}
+        <div className="report-card" style={cardStyle}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+            <h2 style={{ fontSize: '1.15rem', margin: 0 }}>Problem Breakdown &amp; Code Playback</h2>
 
-            {notesError && (
-              <div className="alert alert-error" style={{ marginBottom: '0.75rem', padding: '0.55rem 0.75rem' }}>
-                {notesError}
+            {problems.length > 0 && (
+              <div className="no-print" style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                {problems.map((prob) => {
+                  const isActive = activeProblem?.id === prob.id;
+                  return (
+                    <button
+                      key={prob.id}
+                      type="button"
+                      onClick={() => setActiveProblemTabId(prob.id)}
+                      style={{
+                        width: 'auto',
+                        padding: '0.35rem 0.8rem',
+                        borderRadius: '6px',
+                        border: '1px solid',
+                        borderColor: isActive ? 'var(--primary, #6366f1)' : 'var(--border-color)',
+                        backgroundColor: isActive ? 'rgba(99, 102, 241, 0.2)' : 'rgba(255, 255, 255, 0.04)',
+                        color: isActive ? '#a5b4fc' : 'var(--text-main)',
+                        fontSize: '0.82rem',
+                        fontWeight: isActive ? 700 : 500,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {prob.title}
+                    </button>
+                  );
+                })}
               </div>
             )}
-
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              onKeyDown={handleNotesKeyDown}
-              placeholder="Write private evaluation notes about this candidate... (Ctrl+S to save)"
-              style={{
-                width: '100%',
-                minHeight: '150px',
-                boxSizing: 'border-box',
-                backgroundColor: 'rgba(15, 17, 26, 0.7)',
-                color: 'var(--text-main)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '6px',
-                padding: '0.75rem',
-                fontFamily: 'monospace',
-                fontSize: '0.86rem',
-                lineHeight: 1.5,
-                resize: 'vertical',
-                marginBottom: '0.75rem'
-              }}
-            />
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleSaveNotes}
-                disabled={isSavingNotes || !isNotesDirty}
-                style={{
-                  width: 'auto',
-                  flex: '0 0 auto',
-                  padding: '0.45rem 1rem',
-                  fontSize: '0.84rem'
-                }}
-              >
-                {isSavingNotes ? 'Saving...' : 'Save Notes'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Code Snapshots */}
-        <div style={cardStyle}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <h2 style={{ fontSize: '1.15rem', margin: 0 }}>Code Snapshots</h2>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              {snapshots.length} {snapshots.length === 1 ? 'snapshot' : 'snapshots'}
-            </span>
           </div>
 
-          {snapshots.length === 0 ? (
-            <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-              No code snapshots recorded.
+          {!activeProblem ? (
+            <p className="report-muted" style={{ margin: 0, color: 'var(--text-muted)' }}>
+              No problems assigned to this interview.
             </p>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              {snapshots.map((snap) => (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+              {/* Problem Metrics Header */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                  padding: '0.7rem 0.9rem',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-color)',
+                  backgroundColor: 'rgba(15, 17, 26, 0.45)'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: '1rem' }}>{activeProblem.title}</strong>
+                  <span className={`difficulty-badge difficulty-${(activeProblem.difficulty || 'easy').toLowerCase()}`}>
+                    {activeProblem.difficulty}
+                  </span>
+                  <span style={{ fontSize: '0.75rem', fontFamily: 'monospace', padding: '0.12rem 0.45rem', borderRadius: '4px', backgroundColor: 'rgba(255,255,255,0.06)' }}>
+                    {activeProblem.language}
+                  </span>
+                </div>
+
+                {activeProblem.best_submission ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', fontSize: '0.82rem', flexWrap: 'wrap' }}>
+                    <span style={{ fontWeight: 700, color: getStatusColor(activeProblem.best_submission.status) }}>
+                      {activeProblem.best_submission.status}
+                    </span>
+                    <span style={{ fontFamily: 'monospace' }}>
+                      {activeProblem.best_submission.passed_count} / {activeProblem.best_submission.total_count} Passed
+                    </span>
+                    <span className="report-muted" style={{ color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                      Runtime: {activeProblem.best_submission.execution_time_ms != null ? `${activeProblem.best_submission.execution_time_ms} ms` : 'N/A'} | Memory: {formatMemoryKB(activeProblem.best_submission.memory_bytes)}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="report-muted" style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                    No submissions yet
+                  </span>
+                )}
+              </div>
+
+              {/* Interactive Code Timeline Playback */}
+              <div>
+                <h3 style={{ fontSize: '0.95rem', marginBottom: '0.55rem' }}>Code Timeline Playback</h3>
+                <CodePlayback interviewId={id} problemId={activeProblem.id} />
+              </div>
+
+              {/* Final Persisted Code (Syntax-Highlighted on Screen, Clean Pre Block for PDF Print) */}
+              <div>
+                <h3 style={{ fontSize: '0.95rem', marginBottom: '0.5rem' }}>Final Persisted Code ({activeProblem.language})</h3>
                 <div
-                  key={snap.id}
+                  className="screen-only"
                   style={{
-                    border: '1px solid var(--border-color)',
+                    height: '260px',
                     borderRadius: '6px',
-                    padding: '0.75rem 1rem',
-                    backgroundColor: 'rgba(15, 17, 26, 0.45)'
+                    border: '1px solid var(--border-color)',
+                    overflow: 'hidden'
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    <span>
-                      <strong style={{ color: 'var(--text-main)' }}>{snap.trigger_type}</strong> • {snap.language}
-                    </span>
-                    <span>{new Date(snap.created_at).toLocaleString()}</span>
-                  </div>
-                  <pre
-                    style={{
-                      backgroundColor: 'rgba(0, 0, 0, 0.4)',
-                      padding: '0.75rem',
-                      borderRadius: '4px',
-                      margin: 0,
-                      overflowX: 'auto',
-                      maxHeight: '220px',
-                      fontFamily: 'monospace',
-                      fontSize: '0.82rem',
-                      color: 'var(--text-main)'
+                  <Editor
+                    height="100%"
+                    width="100%"
+                    theme="vs-dark"
+                    language={activeProblem.language || 'javascript'}
+                    value={activeProblem.final_code || '// No code recorded for this problem'}
+                    options={{
+                      readOnly: true,
+                      domReadOnly: true,
+                      minimap: { enabled: false },
+                      fontSize: 13,
+                      lineHeight: 20,
+                      scrollBeyondLastLine: false,
+                      wordWrap: 'on'
                     }}
-                  >
-                    <code>{snap.snapshot_content}</code>
-                  </pre>
+                  />
                 </div>
-              ))}
+                <pre
+                  className="report-code-block print-only"
+                  style={{
+                    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+                    padding: '0.85rem 1rem',
+                    borderRadius: '6px',
+                    border: '1px solid var(--border-color)',
+                    margin: 0,
+                    whiteSpace: 'pre-wrap',
+                    fontFamily: 'monospace',
+                    fontSize: '0.83rem',
+                    color: 'var(--text-main)'
+                  }}
+                >
+                  <code>{activeProblem.final_code || '// No code recorded for this problem'}</code>
+                </pre>
+              </div>
+
+              {/* Submission History Breakdown */}
+              <div>
+                <h3 style={{ fontSize: '0.95rem', marginBottom: '0.5rem' }}>
+                  Submissions ({activeProblemSubmissions.length})
+                </h3>
+                {activeProblemSubmissions.length === 0 ? (
+                  <p className="report-muted" style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                    No submissions recorded for this problem.
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                    {activeProblemSubmissions.map((sub) => {
+                      const isExpanded = expandedSubId === sub.id;
+                      const passed = sub.passed_count ?? sub.passed_tests ?? 0;
+                      const total = sub.total_count ?? sub.total_tests ?? 0;
+
+                      return (
+                        <div
+                          key={sub.id}
+                          style={{
+                            border: '1px solid var(--border-color)',
+                            borderRadius: '8px',
+                            backgroundColor: 'rgba(15, 17, 26, 0.45)',
+                            overflow: 'hidden'
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSubmission(sub)}
+                            style={{
+                              width: '100%',
+                              padding: '0.65rem 0.9rem',
+                              background: 'transparent',
+                              border: 'none',
+                              color: 'var(--text-main)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '0.75rem',
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                              flexWrap: 'wrap'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                              <span style={{ fontWeight: 700, fontSize: '0.85rem', color: getStatusColor(sub.status) }}>
+                                {sub.status}
+                              </span>
+                              <span style={{ fontFamily: 'monospace', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                                {passed} / {total} passed
+                              </span>
+                              <span style={{ padding: '0.1rem 0.45rem', borderRadius: '4px', backgroundColor: 'rgba(255, 255, 255, 0.06)', color: 'var(--text-muted)', fontSize: '0.74rem' }}>
+                                {sub.language}
+                              </span>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: 'var(--text-muted)', fontSize: '0.78rem' }}>
+                              <span>{new Date(sub.created_at).toLocaleString()}</span>
+                              <span className="no-print">{isExpanded ? '▼' : '▶'}</span>
+                            </div>
+                          </button>
+
+                          {isExpanded && (
+                            <div style={{ padding: '0.85rem 1rem 1rem', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                              <ReportTestBreakdown
+                                results={sub.results}
+                                selectedIdx={selectedCaseBySub[sub.id] ?? 0}
+                                onSelectCase={(idx) => setSelectedCaseBySub((prev) => ({ ...prev, [sub.id]: idx }))}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

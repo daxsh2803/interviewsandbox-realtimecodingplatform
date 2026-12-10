@@ -31,8 +31,8 @@ describe('Yjs Real-Time Collaboration', () => {
   });
 
   afterAll(async () => {
-  // Clear any remaining Yjs document cleanup timers.
-  const { pendingCleanups } = require('../yjsManager');
+  // Clear any remaining Yjs document cleanup and snapshot timers.
+  const { pendingCleanups, closeYjsSync } = require('../yjsManager');
 
   for (const timer of pendingCleanups.values()) {
     clearTimeout(timer);
@@ -48,6 +48,8 @@ describe('Yjs Real-Time Collaboration', () => {
 
   // Give async Socket.IO disconnect handlers time to finish.
   await new Promise((resolve) => setTimeout(resolve, 100));
+
+  await closeYjsSync();
 
   const { redisClient, closeRedis } = require('../db/redis');
   try {

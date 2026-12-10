@@ -154,7 +154,7 @@ export const Dashboard = () => {
                   >
                     Enter Workspace
                   </button>
-                  {interview.status === 'COMPLETED' && (
+                  {interview.status === 'COMPLETED' && interview.role === 'INTERVIEWER' && (
                     <button
                       type="button"
                       onClick={() => navigate(`/interviews/${interview.id}/report`)}
@@ -172,7 +172,7 @@ export const Dashboard = () => {
                         whiteSpace: 'nowrap'
                       }}
                     >
-                      View Report
+                      Report
                     </button>
                   )}
                 </div>

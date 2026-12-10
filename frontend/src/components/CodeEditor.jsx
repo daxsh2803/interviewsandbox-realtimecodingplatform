@@ -71,7 +71,8 @@ export const CodeEditor = ({
   awareness = null,
   remoteUsers = [],
   readOnly = false,
-  activeProblem
+  activeProblem,
+  onLargePaste
 }) => {
   const [editor, setEditor] = useState(null);
   const bindingRef = useRef(null);
@@ -79,6 +80,8 @@ export const CodeEditor = ({
   const editorWrapperRef = useRef(null);
   const settingsPopoverRef = useRef(null);
   const awarenessStyleRef = useRef(null);
+  const onLargePasteRef = useRef(onLargePaste);
+  onLargePasteRef.current = onLargePaste;
   const [isBound, setIsBound] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [editorSettings, setEditorSettings] = useState(loadEditorSettings);
@@ -121,6 +124,24 @@ export const CodeEditor = ({
       if (typeof model.updateOptions === 'function') {
         model.updateOptions({ tabSize: editorSettings.tabSize, insertSpaces: true });
       }
+    }
+
+    if (typeof editorInstance?.onDidPaste === 'function') {
+      editorInstance.onDidPaste((e) => {
+        if (!onLargePasteRef.current || !e?.range) return;
+        const activeModel = editorInstance.getModel();
+        if (!activeModel || typeof activeModel.getValueInRange !== 'function') return;
+        const pastedText = activeModel.getValueInRange(e.range) || '';
+        const charCount = pastedText.length;
+        const lineCount = pastedText.split(/\r?\n/).length;
+        if (charCount >= 80 || lineCount >= 4) {
+          onLargePasteRef.current({
+            charCount,
+            lineCount,
+            preview: pastedText.slice(0, 120)
+          });
+        }
+      });
     }
   };
 

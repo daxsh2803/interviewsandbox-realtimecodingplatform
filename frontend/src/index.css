@@ -641,6 +641,67 @@ a:hover {
   flex-shrink: 0;
 }
 
+.print-only {
+  display: none;
+}
+
+/* Print-Optimized Executive Report Styles */
+@media print {
+  @page {
+    size: auto;
+    margin: 14mm 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .no-print,
+  .screen-only {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .report-page {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    padding: 0 !important;
+  }
+
+  .report-card {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-card pre,
+  .report-code-block {
+    background: #f8fafc !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    white-space: pre-wrap !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-muted {
+    color: #475569 !important;
+  }
+
+  .code-playback-container {
+    display: none !important;
+  }
+}
+
 .interviewer-controls-bar button,
 .interviewer-controls-bar .btn {
   width: auto;

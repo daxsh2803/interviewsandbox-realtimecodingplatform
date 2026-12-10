@@ -107,10 +107,28 @@ const evaluateTestCases = async (submissionId, interviewId) => {
 
   // Update submission row
   const subUpdateRes = await db.query(
-    `UPDATE submissions SET status = $1 WHERE id = $2 RETURNING problem_id`,
+    `UPDATE submissions SET status = $1 WHERE id = $2 RETURNING problem_id, source_code, language`,
     [finalStatus, submissionId]
   );
-  const problemId = subUpdateRes.rows?.[0]?.problem_id || null;
+  const subRow = subUpdateRes.rows?.[0] || {};
+  const problemId = subRow.problem_id || null;
+
+  if (problemId && typeof subRow.source_code === 'string') {
+    const { captureCodeSnapshot } = require('../services/playbackSnapshotService');
+    await captureCodeSnapshot({
+      interviewId,
+      problemId,
+      code: subRow.source_code,
+      language: subRow.language || 'javascript',
+      triggerType: 'SUBMIT',
+      metadata: {
+        submissionId,
+        verdict: finalStatus,
+        passedCount,
+        totalCount: results.rowCount,
+      },
+    });
+  }
 
   // Broadcast the final result
   if (io) {

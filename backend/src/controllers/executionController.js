@@ -124,6 +124,19 @@ exports.executeCode = async (req, res, next) => {
 
     const executionId = insertRes.rows[0].id;
 
+    // Capture RUN milestone snapshot for live playback (non-blocking)
+    if (interviewRes.rows[0].status === 'IN_PROGRESS') {
+      const { captureCodeSnapshot } = require('../services/playbackSnapshotService');
+      await captureCodeSnapshot({
+        interviewId,
+        problemId,
+        code: sourceCode,
+        language,
+        triggerType: 'RUN',
+        metadata: { executionId },
+      });
+    }
+
     // Submit to Judge0 async
     judge0Client.submitCode({
       sourceCode: codeToExecute,

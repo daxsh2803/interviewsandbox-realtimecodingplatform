@@ -415,6 +415,15 @@ exports.updateStatus = async (req, res, next) => {
                VALUES ($1, $2, $3, $4)`,
               [id, sourceCode, snapshotLang, 'TERMINATION']
             );
+            const { captureCodeSnapshot } = require('../services/playbackSnapshotService');
+            await captureCodeSnapshot({
+              interviewId: id,
+              problemId: row.problem_id,
+              code: sourceCode,
+              language: snapshotLang,
+              triggerType: 'FINAL',
+              allowWhenNotLive: true,
+            });
           }
         }
       }
@@ -719,6 +728,22 @@ exports.setProblemLanguage = async (req, res, next) => {
         updatedBy: req.user?.userId || null,
       });
     }
+
+    try {
+      const { docs } = require('../yjsManager');
+      const doc = docs.get(`${id}:${problemId}`);
+      if (doc && !doc.isDestroyed) {
+        const { captureCodeSnapshot } = require('../services/playbackSnapshotService');
+        await captureCodeSnapshot({
+          interviewId: id,
+          problemId,
+          code: doc.getText('sourceCode').toString(),
+          language: normalized,
+          triggerType: 'LANGUAGE_CHANGE',
+          metadata: { language: normalized },
+        });
+      }
+    } catch (e) {}
 
     res.json({ problemId, language: normalized });
   } catch (error) {
