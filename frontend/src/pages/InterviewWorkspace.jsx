@@ -730,6 +730,19 @@ export const InterviewWorkspace = () => {
             >
               Return to Dashboard
             </button>
+            <button
+              type="button"
+              className="btn"
+              style={{
+                width: 'auto',
+                padding: '0.5rem 1.1rem',
+                backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                color: 'var(--text-main)'
+              }}
+              onClick={() => navigate('/login')}
+            >
+              Go to Login
+            </button>
           </div>
         </div>
       </div>

@@ -21,6 +21,14 @@ const DemoAwareInterviewRoute = ({ children }) => {
 
   const isDemoInvite = searchParams.get('demoInvite') === '1';
   const activeAttemptKeyRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (loading || user || !isDemoInvite || !id) {
@@ -33,25 +41,20 @@ const DemoAwareInterviewRoute = ({ children }) => {
     }
     activeAttemptKeyRef.current = attemptKey;
 
-    let isActive = true;
     setJoiningDemo(true);
     setDemoJoinError(null);
 
     demoCandidateJoin(id)
       .catch((err) => {
-        if (isActive) {
+        if (isMountedRef.current) {
           setDemoJoinError(err?.message || 'Unable to join live demo interview. Please retry or sign in.');
         }
       })
       .finally(() => {
-        if (isActive) {
+        if (isMountedRef.current) {
           setJoiningDemo(false);
         }
       });
-
-    return () => {
-      isActive = false;
-    };
   }, [loading, user, isDemoInvite, id, retryCount, demoCandidateJoin]);
 
   if (loading || joiningDemo) {

@@ -31,7 +31,7 @@ export const clearAuthToken = () => {
  * Reusable fetch client that includes both credentials (HTTP-only cookies)
  * and a tab-isolated Bearer token fallback for cross-origin/Incognito sessions.
  */
-export async function apiClient(endpoint, { method = 'GET', body, headers: customHeaders, ...customConfig } = {}) {
+export async function apiClient(endpoint, { method = 'GET', body, headers: customHeaders, timeoutMs = 20000, ...customConfig } = {}) {
   const token = getAuthToken();
   const headers = {
     'Content-Type': 'application/json',
@@ -39,10 +39,19 @@ export async function apiClient(endpoint, { method = 'GET', body, headers: custo
     ...(customHeaders || {}),
   };
 
+  const controller = typeof AbortController !== 'undefined' && !customConfig.signal
+    ? new AbortController()
+    : null;
+  let timeoutId = null;
+  if (controller && timeoutMs > 0) {
+    timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  }
+
   const config = {
     method,
     headers,
     credentials: 'include', // Ensures HTTP-only cookie is sent when allowed
+    ...(controller ? { signal: controller.signal } : {}),
     ...customConfig,
   };
 
@@ -54,8 +63,13 @@ export async function apiClient(endpoint, { method = 'GET', body, headers: custo
   try {
     response = await fetch(`${API_BASE_URL}${endpoint}`, config);
   } catch (error) {
+    if (error?.name === 'AbortError') {
+      throw new Error('Request timed out. Please check your connection and try again.');
+    }
     // Network errors (e.g. CORS, server down)
     throw new Error('Network error. Please try again later.');
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
 
   // Handle empty responses
@@ -63,11 +77,19 @@ export async function apiClient(endpoint, { method = 'GET', body, headers: custo
     return null;
   }
 
-  const data = await response.json();
+  let data = {};
+  const text = await response.text();
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch (_) {
+      data = { message: response.ok ? text : `Server error (${response.status})` };
+    }
+  }
 
   if (!response.ok) {
     // Standardize error throwing based on backend format
-    const errorMessage = data.error || data.message || 'An unexpected error occurred';
+    const errorMessage = data.error || data.message || `Request failed (${response.status})`;
     throw new Error(errorMessage);
   }
 
