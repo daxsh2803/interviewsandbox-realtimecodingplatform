@@ -13,11 +13,12 @@ const initSocket = (httpServer) => {
     cors: {
       origin: config.frontendOrigins,
       credentials: true,
+      allowedHeaders: ['Content-Type', 'Authorization'],
     },
     adapter: createAdapter(pubClient, subClient)
   });
 
-  // Authentication Middleware
+  // Authentication Middleware (supports HTTP-only cookie OR handshake auth token fallback)
   io.use((socket, next) => {
     try {
       const cookieHeader = socket.request.headers.cookie || '';
@@ -27,7 +28,13 @@ const initSocket = (httpServer) => {
         return acc;
       }, {});
 
-      const token = cookies.auth_token;
+      let token = cookies.auth_token || socket.handshake?.auth?.token;
+      if (!token) {
+        const authHeader = socket.request.headers.authorization || '';
+        if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+          token = authHeader.slice(7).trim();
+        }
+      }
 
       if (!token) {
         return next(new Error('Authentication error: Missing token'));

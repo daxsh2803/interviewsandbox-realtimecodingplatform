@@ -253,7 +253,10 @@ exports.assignProblem = async (req, res, next) => {
       return res.status(400).json({ error: 'Cannot modify a completed or cancelled interview' });
     }
 
-    const problemResult = await db.query('SELECT id FROM problems WHERE id = $1', [problem_id]);
+    const problemResult = await db.query(
+      'SELECT id, title, description, difficulty, created_by, created_at, starter_code FROM problems WHERE id = $1',
+      [problem_id]
+    );
 
     if (problemResult.rows.length === 0) {
       return res.status(404).json({ error: 'Problem not found' });
@@ -273,7 +276,33 @@ exports.assignProblem = async (req, res, next) => {
       [id, problem_id]
     );
 
-    res.status(201).json({ message: 'Problem assigned successfully' });
+    const probRow = problemResult.rows[0];
+    const assignedProblem = {
+      ...probRow,
+      problem_id: probRow.id || problem_id,
+      language: 'javascript'
+    };
+
+    try {
+      const { getIo } = require('../socket');
+      const io = getIo();
+      if (io) {
+        io.to(`interview:${id}`).emit('interview:problem-assigned', {
+          interviewId: id,
+          problem: assignedProblem
+        });
+        io.to(`interview:${id}`).emit('interview:activity', {
+          type: 'problem_assigned',
+          problemId: problem_id,
+          timestamp: new Date().toISOString()
+        });
+      }
+    } catch (e) {}
+
+    res.status(201).json({
+      message: 'Problem assigned successfully',
+      problem: assignedProblem
+    });
   } catch (error) {
     next(error);
   }
@@ -608,9 +637,12 @@ exports.setActiveProblem = async (req, res, next) => {
       return res.status(400).json({ error: 'Cannot modify a completed or cancelled interview' });
     }
 
-    // Verify problem belongs to interview
+    // Verify problem belongs to interview and gather safe metadata for live broadcast
     const problemResult = await db.query(
-      'SELECT * FROM interview_problems WHERE interview_id = $1 AND problem_id = $2',
+      `SELECT p.id, p.title, p.description, p.difficulty, p.created_by, p.created_at, p.starter_code, ip.language
+       FROM interview_problems ip
+       LEFT JOIN problems p ON ip.problem_id = p.id
+       WHERE ip.interview_id = $1 AND ip.problem_id = $2`,
       [id, problemId]
     );
 
@@ -625,13 +657,31 @@ exports.setActiveProblem = async (req, res, next) => {
 
     await redisClient.set(problemKey, problemId);
 
+    const probRow = problemResult.rows[0];
+    const cachedLang = await readRedisLanguage(id, problemId);
+    const resolvedLanguage = cachedLang || normalizeEditorLanguage(probRow?.language);
+    const problemPayload = probRow?.title
+      ? {
+          id: probRow.id || problemId,
+          problem_id: problemId,
+          title: probRow.title,
+          description: probRow.description,
+          difficulty: probRow.difficulty,
+          created_by: probRow.created_by,
+          created_at: probRow.created_at,
+          starter_code: probRow.starter_code,
+          language: resolvedLanguage
+        }
+      : undefined;
+
     const { getIo } = require('../socket');
     const io = getIo();
 
     if (io) {
       io.to(`interview:${id}`).emit('problem:pushed', {
         interviewId: id,
-        problemId
+        problemId,
+        problem: problemPayload
       });
 
       // Candidate activity event

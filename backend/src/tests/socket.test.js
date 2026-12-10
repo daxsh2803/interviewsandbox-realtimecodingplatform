@@ -80,6 +80,28 @@ describe('Socket.io Real-Time Transport', () => {
     });
   });
 
+  it('should accept connection with socket handshake auth token fallback (no cookies)', (done) => {
+    const token = jwt.sign({ userId: 'user-bearer-1' }, config.jwtSecret);
+
+    db.query.mockResolvedValueOnce({
+      rows: [{ role: 'CANDIDATE', status: 'IN_PROGRESS' }]
+    });
+
+    clientSocket = new Client(`http://localhost:${port}`, {
+      auth: { token }
+    });
+
+    clientSocket.on('connect', () => {
+      expect(clientSocket.connected).toBe(true);
+      clientSocket.emit('interview:join', { interviewId: 'int-bearer-1' });
+    });
+
+    clientSocket.on('interview:joined', (payload) => {
+      expect(payload.message).toBe('Successfully joined the interview room');
+      done();
+    });
+  });
+
   it('should allow valid participant to join interview room', (done) => {
     const token = jwt.sign({ userId: 'user-1' }, config.jwtSecret);
 

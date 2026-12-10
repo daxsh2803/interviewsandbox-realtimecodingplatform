@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Routes, Route, Navigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Routes, Route, Navigate, useParams, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { MainLayout, ProtectedRoute } from '../layouts/MainLayout';
 import { Login } from '../pages/Login';
 import { Register } from '../pages/Register';
@@ -13,36 +13,88 @@ const DemoAwareInterviewRoute = ({ children }) => {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, loading, demoCandidateJoin } = useAuth();
   const [joiningDemo, setJoiningDemo] = useState(false);
-  const [demoJoinFailed, setDemoJoinFailed] = useState(false);
+  const [demoJoinError, setDemoJoinError] = useState(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   const isDemoInvite = searchParams.get('demoInvite') === '1';
+  const activeAttemptKeyRef = useRef(null);
 
   useEffect(() => {
-    if (loading || user || !isDemoInvite || !id || joiningDemo || demoJoinFailed) {
+    if (loading || user || !isDemoInvite || !id) {
       return;
     }
 
-    let cancelled = false;
+    const attemptKey = `${id}:${retryCount}`;
+    if (activeAttemptKeyRef.current === attemptKey) {
+      return;
+    }
+    activeAttemptKeyRef.current = attemptKey;
+
+    let isActive = true;
     setJoiningDemo(true);
+    setDemoJoinError(null);
+
     demoCandidateJoin(id)
-      .catch(() => {
-        if (!cancelled) setDemoJoinFailed(true);
+      .catch((err) => {
+        if (isActive) {
+          setDemoJoinError(err?.message || 'Unable to join live demo interview. Please retry or sign in.');
+        }
       })
       .finally(() => {
-        if (!cancelled) setJoiningDemo(false);
+        if (isActive) {
+          setJoiningDemo(false);
+        }
       });
 
     return () => {
-      cancelled = true;
+      isActive = false;
     };
-  }, [loading, user, isDemoInvite, id, joiningDemo, demoJoinFailed, demoCandidateJoin]);
+  }, [loading, user, isDemoInvite, id, retryCount, demoCandidateJoin]);
 
-  if (loading || joiningDemo || (!user && isDemoInvite && !demoJoinFailed)) {
+  if (loading || joiningDemo) {
     return (
       <div className="loader-container">
         <div className="spinner"></div>
+      </div>
+    );
+  }
+
+  if (!user && isDemoInvite && demoJoinError) {
+    return (
+      <div className="flex-center min-h-screen">
+        <div className="glass-card" style={{ textAlign: 'center', maxWidth: '460px' }}>
+          <h2 style={{ marginBottom: '0.75rem' }}>Unable to Join Demo Room</h2>
+          <div className="alert alert-error" style={{ marginBottom: '1.25rem' }}>{demoJoinError}</div>
+          <div style={{ display: 'flex', gap: '0.65rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ width: 'auto', padding: '0.5rem 1.1rem' }}
+              onClick={() => {
+                setDemoJoinError(null);
+                setRetryCount((c) => c + 1);
+              }}
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{
+                width: 'auto',
+                padding: '0.5rem 1.1rem',
+                backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                color: 'var(--text-main)'
+              }}
+              onClick={() => navigate('/login', { state: { from: location }, replace: true })}
+            >
+              Go to Login
+            </button>
+          </div>
+        </div>
       </div>
     );
   }

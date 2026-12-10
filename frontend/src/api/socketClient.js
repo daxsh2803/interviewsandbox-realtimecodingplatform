@@ -1,5 +1,5 @@
 import { io } from 'socket.io-client';
-import { API_BASE_URL } from './client';
+import { API_BASE_URL, getAuthToken } from './client';
 
 let socket = null;
 
@@ -14,8 +14,17 @@ export const getSocket = () => {
     socket = io(targetUrl || undefined, {
       path: '/socket.io',
       withCredentials: true,
+      auth: (cb) => {
+        cb({ token: getAuthToken() || undefined });
+      },
       autoConnect: false, // We'll connect manually when entering the workspace
     });
   }
   return socket;
+};
+
+export const disconnectSocket = () => {
+  if (socket) {
+    socket.disconnect();
+  }
 };

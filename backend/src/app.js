@@ -29,6 +29,7 @@ app.use(helmet({
 app.use(cors({
   origin: config.frontendOrigins,
   credentials: true,
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Judge0-Callback-Secret'],
 }));
 // P1 #1 Fix: Route-specific larger JSON body limit for Judge0 webhooks
 app.use('/api/executions/judge0/callback', express.json({ limit: config.judge0.webhookPayloadLimit }));

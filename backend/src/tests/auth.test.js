@@ -37,6 +37,9 @@ describe('Auth Endpoints', () => {
       expect(res.status).toBe(201);
       expect(res.body.user).toHaveProperty('id', '1');
       expect(res.body.user).not.toHaveProperty('password_hash');
+      expect(res.headers['set-cookie'][0]).toMatch(/auth_token=/);
+      expect(typeof res.body.token).toBe('string');
+      expect(res.body.token.length).toBeGreaterThan(10);
     });
 
     it('should reject duplicate email', async () => {
@@ -74,6 +77,7 @@ describe('Auth Endpoints', () => {
 
       expect(res.status).toBe(200);
       expect(res.headers['set-cookie'][0]).toMatch(/auth_token=/);
+      expect(typeof res.body.token).toBe('string');
       expect(res.body.user).not.toHaveProperty('password_hash');
     });
 
@@ -162,6 +166,18 @@ describe('Auth Endpoints', () => {
       expect(res.body.error).toBe('Invalid or expired token');
     });
 
+    it('should accept Authorization Bearer token when cookie is missing (Incognito cross-origin fallback)', async () => {
+      const validToken = jwt.sign({ userId: '1', email: 'test@test.com' }, config.jwtSecret, { algorithm: 'HS256' });
+      db.query.mockResolvedValueOnce({ rows: [{ id: '1', name: 'Test', email: 'test@test.com' }] });
+
+      const res = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${validToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.user).toHaveProperty('email', 'test@test.com');
+    });
+
     it('should reject missing cookie', async () => {
       const res = await request(app).get('/api/auth/me');
 
@@ -193,6 +209,7 @@ describe('Auth Endpoints', () => {
 
       expect(res.status).toBe(200);
       expect(res.headers['set-cookie'][0]).toMatch(/auth_token=/);
+      expect(typeof res.body.token).toBe('string');
       expect(res.body.user).toEqual(expect.objectContaining({
         id: 'demo-user-1',
         email: 'demo@interviewsandbox.dev',
@@ -235,6 +252,7 @@ describe('Auth Endpoints', () => {
 
       expect(res.status).toBe(200);
       expect(res.headers['set-cookie'][0]).toMatch(/auth_token=/);
+      expect(typeof res.body.token).toBe('string');
       expect(res.body.interviewId).toBe('demo-int-1');
       expect(res.body.user.id).toBe('guest-cand-1');
     });

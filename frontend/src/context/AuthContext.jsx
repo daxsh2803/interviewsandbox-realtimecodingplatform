@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { apiClient } from '../api/client';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { apiClient, setAuthToken, clearAuthToken } from '../api/client';
+import { disconnectSocket } from '../api/socketClient';
 
 const AuthContext = createContext(null);
 
@@ -14,6 +15,7 @@ export const AuthProvider = ({ children }) => {
         const data = await apiClient('/auth/me');
         setUser(data.user);
       } catch (error) {
+        clearAuthToken();
         setUser(null); // Unauthenticated or expired
       } finally {
         setLoading(false);
@@ -23,51 +25,60 @@ export const AuthProvider = ({ children }) => {
     checkSession();
   }, []);
 
-  const login = async (email, password) => {
+  const login = useCallback(async (email, password) => {
     const data = await apiClient('/auth/login', {
       method: 'POST',
       body: { email, password },
     });
+    if (data?.token) {
+      setAuthToken(data.token);
+    }
     setUser(data.user);
     return data;
-  };
+  }, []);
 
-  const register = async (name, email, password) => {
+  const register = useCallback(async (name, email, password) => {
     const data = await apiClient('/auth/register', {
       method: 'POST',
       body: { name, email, password },
     });
-    // The backend register endpoint in Phase 3 does NOT auto-login 
-    // and doesn't set the cookie. We just return it.
     return data;
-  };
+  }, []);
 
-  const demoLogin = async () => {
+  const demoLogin = useCallback(async () => {
     const data = await apiClient('/auth/demo', {
       method: 'POST',
     });
+    if (data?.token) {
+      setAuthToken(data.token);
+    }
     setUser(data.user);
     return data;
-  };
+  }, []);
 
-  const demoCandidateJoin = async (interviewId) => {
+  const demoCandidateJoin = useCallback(async (interviewId) => {
     const data = await apiClient('/auth/demo-candidate', {
       method: 'POST',
       body: { interviewId },
     });
+    if (data?.token) {
+      setAuthToken(data.token);
+    }
     setUser(data.user);
     return data;
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       await apiClient('/auth/logout', { method: 'POST' });
     } catch (e) {
       console.error('Logout error:', e);
     } finally {
+      clearAuthToken();
+      disconnectSocket();
       setUser(null);
     }
-  };
+  }, []);
 
   const value = {
     user,

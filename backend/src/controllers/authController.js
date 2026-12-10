@@ -7,6 +7,21 @@ const config = require('../config');
 const DEMO_INTERVIEWER_EMAIL = 'demo@interviewsandbox.dev';
 const DEMO_INTERVIEWER_NAME = 'Demo Recruiter';
 
+const issueAuthSession = (res, user) => {
+  const token = jwt.sign(
+    { userId: user.id, email: user.email },
+    config.jwtSecret,
+    { expiresIn: '1d' }
+  );
+
+  res.cookie('auth_token', token, {
+    ...config.cookieOptions,
+    maxAge: 24 * 60 * 60 * 1000
+  });
+
+  return token;
+};
+
 // Helper to normalize email
 const normalizeEmail = (email) => {
   return email ? email.trim().toLowerCase() : '';
@@ -42,7 +57,10 @@ exports.register = async (req, res, next) => {
       [name, normalizedEmail, passwordHash]
     );
 
-    res.status(201).json({ user: newUser.rows[0] });
+    const createdUser = newUser.rows[0];
+    const token = issueAuthSession(res, createdUser);
+
+    res.status(201).json({ user: createdUser, token });
   } catch (error) {
     next(error);
   }
@@ -78,19 +96,7 @@ exports.login = async (req, res, next) => {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    // Generate JWT
-    const payload = {
-      userId: user.id,
-      email: user.email,
-    };
-
-    const token = jwt.sign(payload, config.jwtSecret, { expiresIn: '1d' });
-
-    // Set HTTP-only cookie
-    res.cookie('auth_token', token, {
-      ...config.cookieOptions,
-      maxAge: 24 * 60 * 60 * 1000 // 1 day
-    });
+    const token = issueAuthSession(res, user);
 
     res.json({
       user: {
@@ -99,7 +105,8 @@ exports.login = async (req, res, next) => {
         email: user.email,
         created_at: user.created_at,
         updated_at: user.updated_at
-      }
+      },
+      token
     });
   } catch (error) {
     next(error);
@@ -206,16 +213,7 @@ exports.demoLogin = async (req, res, next) => {
     }
 
     // 4. Sign the exact same auth cookie/token mechanism as normal login
-    const token = jwt.sign(
-      { userId: demoUser.id, email: demoUser.email },
-      config.jwtSecret,
-      { expiresIn: '1d' }
-    );
-
-    res.cookie('auth_token', token, {
-      ...config.cookieOptions,
-      maxAge: 24 * 60 * 60 * 1000
-    });
+    const token = issueAuthSession(res, demoUser);
 
     res.json({
       user: {
@@ -225,7 +223,8 @@ exports.demoLogin = async (req, res, next) => {
         created_at: demoUser.created_at,
         updated_at: demoUser.updated_at
       },
-      demoInterviewId
+      demoInterviewId,
+      token
     });
   } catch (error) {
     next(error);
@@ -277,20 +276,12 @@ exports.demoCandidateJoin = async (req, res, next) => {
       [interviewId, guestUser.id]
     );
 
-    const token = jwt.sign(
-      { userId: guestUser.id, email: guestUser.email },
-      config.jwtSecret,
-      { expiresIn: '1d' }
-    );
-
-    res.cookie('auth_token', token, {
-      ...config.cookieOptions,
-      maxAge: 24 * 60 * 60 * 1000
-    });
+    const token = issueAuthSession(res, guestUser);
 
     res.json({
       user: guestUser,
-      interviewId
+      interviewId,
+      token
     });
   } catch (error) {
     next(error);

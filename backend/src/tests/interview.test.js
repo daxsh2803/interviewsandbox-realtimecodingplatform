@@ -642,6 +642,94 @@ describe('Interview Endpoints', () => {
       expect(schedRes.body.error).toMatch(/IN_PROGRESS/i);
     });
   });
+
+  describe('Problem Assignment Broadcast & Candidate Multi-Problem Switching', () => {
+    it('should broadcast full safe problem payload when INTERVIEWER assigns a problem and reject CANDIDATE assign attempts', async () => {
+      const { getIo } = require('../socket');
+      const mockEmit = jest.fn();
+      getIo.mockReturnValue({
+        to: jest.fn().mockReturnValue({ emit: mockEmit })
+      });
+
+      // Candidate attempt -> 403
+      db.query.mockResolvedValueOnce({ rows: [{ role: 'CANDIDATE' }] });
+      const candRes = await authHeader(
+        request(app).post('/api/interviews/int-prob-1/problems')
+      ).send({ problem_id: 'prob-2' });
+      expect(candRes.status).toBe(403);
+
+      // Interviewer attempt -> 201 + broadcasts interview:problem-assigned without driver_code
+      db.query.mockImplementation((queryStr) => {
+        if (queryStr.includes('FROM interview_participants')) return Promise.resolve({ rows: [{ role: 'INTERVIEWER' }] });
+        if (queryStr.includes('status FROM interviews')) return Promise.resolve({ rows: [{ status: 'IN_PROGRESS' }] });
+        if (queryStr.includes('FROM problems WHERE id = $1')) {
+          expect(queryStr).not.toContain('driver_code');
+          return Promise.resolve({
+            rows: [{
+              id: 'prob-2',
+              title: 'Reverse String',
+              description: 'Reverse a string',
+              difficulty: 'EASY',
+              starter_code: { javascript: 'var reverseString = function(s) {};' }
+            }]
+          });
+        }
+        if (queryStr.includes('FROM interview_problems')) return Promise.resolve({ rows: [] });
+        return Promise.resolve({ rows: [] });
+      });
+
+      const intRes = await authHeader(
+        request(app).post('/api/interviews/int-prob-1/problems')
+      ).send({ problem_id: 'prob-2' });
+
+      expect(intRes.status).toBe(201);
+      expect(intRes.body.problem).toEqual(expect.objectContaining({
+        id: 'prob-2',
+        title: 'Reverse String',
+        language: 'javascript'
+      }));
+      expect(intRes.body.problem.driver_code).toBeUndefined();
+      expect(mockEmit).toHaveBeenCalledWith(
+        'interview:problem-assigned',
+        expect.objectContaining({
+          interviewId: 'int-prob-1',
+          problem: expect.objectContaining({
+            id: 'prob-2',
+            title: 'Reverse String'
+          })
+        })
+      );
+    });
+
+    it('should allow CANDIDATE to inspect multiple assigned problems and switch language per problem', async () => {
+      db.query.mockImplementation((queryStr) => {
+        if (queryStr.includes('FROM interview_participants WHERE interview_id')) return Promise.resolve({ rows: [{ role: 'CANDIDATE' }] });
+        if (queryStr.includes('FROM interviews')) return Promise.resolve({ rows: [{ id: 'int-prob-1', status: 'IN_PROGRESS' }] });
+        if (queryStr.includes('FROM interview_participants p')) return Promise.resolve({ rows: [{ id: '1', role: 'CANDIDATE' }] });
+        if (queryStr.includes('FROM interview_problems ip')) {
+          return Promise.resolve({
+            rows: [
+              { id: 'prob-1', title: 'Two Sum', difficulty: 'EASY', language: 'python' },
+              { id: 'prob-2', title: 'Reverse String', difficulty: 'EASY', language: 'cpp' }
+            ]
+          });
+        }
+        if (queryStr.includes('SELECT status FROM interviews')) return Promise.resolve({ rows: [{ status: 'IN_PROGRESS' }] });
+        if (queryStr.includes('UPDATE interview_problems')) return Promise.resolve({ rowCount: 1, rows: [{ language: 'java' }] });
+        return Promise.resolve({ rows: [] });
+      });
+
+      const getRes = await authHeader(request(app).get('/api/interviews/int-prob-1'));
+      expect(getRes.status).toBe(200);
+      expect(getRes.body.interview.problems).toHaveLength(2);
+
+      const langRes = await authHeader(
+        request(app).put('/api/interviews/int-prob-1/problems/prob-2/language')
+      ).send({ language: 'java' });
+      expect(langRes.status).toBe(200);
+      expect(langRes.body).toEqual({ problemId: 'prob-2', language: 'java' });
+    });
+  });
 });
 
 afterAll(async () => {

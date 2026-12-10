@@ -254,9 +254,10 @@ export const ProblemPanel = ({
           {problems.map((p) => (
             <button
               key={p.id}
-              className={`problem-tab ${activeProblemId === p.id ? 'active' : ''} ${!isInterviewer ? 'disabled' : ''}`}
-              onClick={() => isInterviewer && onProblemChange(p.id)}
-              disabled={!isInterviewer}
+              type="button"
+              className={`problem-tab ${activeProblemId === p.id ? 'active' : ''}`}
+              onClick={() => onProblemChange(p.id)}
+              title={p.title}
             >
               {p.title}
             </button>

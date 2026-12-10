@@ -191,9 +191,58 @@ export const InterviewWorkspace = () => {
       return getStoredLanguage(id, probId) || 'javascript';
     };
 
+    const mergeAssignedProblem = (incomingProblem) => {
+      if (!incomingProblem) return null;
+      const normalizedId = incomingProblem.id || incomingProblem.problem_id;
+      if (!normalizedId) return null;
+      const normalizedProblem = {
+        ...incomingProblem,
+        id: normalizedId,
+        language: incomingProblem.language || 'javascript'
+      };
+      setInterview((prev) => {
+        if (!prev) return prev;
+        const existingList = prev.problems || [];
+        const idx = existingList.findIndex((p) => p.id === normalizedId);
+        if (idx >= 0) {
+          const updatedList = [...existingList];
+          updatedList[idx] = { ...updatedList[idx], ...normalizedProblem };
+          return { ...prev, problems: updatedList };
+        }
+        return { ...prev, problems: [...existingList, normalizedProblem] };
+      });
+      setProblemLanguages((prev) => ({
+        ...prev,
+        [normalizedId]: prev[normalizedId] || normalizedProblem.language
+      }));
+      return normalizedProblem;
+    };
+
+    const handleProblemAssignedSocket = (payload) => {
+      if (!isMounted || !payload?.problem) return;
+      mergeAssignedProblem(payload.problem);
+    };
+
     const handleProblemPushed = (payload) => {
       if (!isMounted || !payload?.problemId) return;
-      setLanguage(resolveLanguageForProblem(payload.problemId));
+      const merged = payload.problem ? mergeAssignedProblem(payload.problem) : null;
+      const known = merged || interviewRef.current?.problems?.find((p) => p.id === payload.problemId);
+      if (!known) {
+        interviewApi.getInterviewById(id)
+          .then((res) => {
+            if (!isMounted || !res?.interview) return;
+            setInterview(res.interview);
+            const found = res.interview.problems?.find((p) => p.id === payload.problemId);
+            if (found?.language) {
+              setProblemLanguages((prev) => ({ ...prev, [payload.problemId]: found.language }));
+              setLanguage(found.language);
+            }
+          })
+          .catch(() => {});
+      }
+      setLanguage(
+        merged?.language || resolveLanguageForProblem(payload.problemId)
+      );
       setActiveProblemId(payload.problemId);
     };
     const handleLanguageUpdated = (payload) => {
@@ -244,6 +293,7 @@ export const InterviewWorkspace = () => {
     activeSocket.on('interview:presence', handlePresence);
     activeSocket.on('interview:editor-lock', handleEditorLock);
     activeSocket.on('interview:editor-unlock', handleEditorUnlock);
+    activeSocket.on('interview:problem-assigned', handleProblemAssignedSocket);
     activeSocket.on('problem:pushed', handleProblemPushed);
     activeSocket.on('interview:language-updated', handleLanguageUpdated);
     activeSocket.on('interview:timer-updated', handleTimerUpdated);
@@ -348,6 +398,7 @@ export const InterviewWorkspace = () => {
       activeSocket.off('interview:presence', handlePresence);
       activeSocket.off('interview:editor-lock', handleEditorLock);
       activeSocket.off('interview:editor-unlock', handleEditorUnlock);
+      activeSocket.off('interview:problem-assigned', handleProblemAssignedSocket);
       activeSocket.off('problem:pushed', handleProblemPushed);
       activeSocket.off('interview:language-updated', handleLanguageUpdated);
       activeSocket.off('interview:timer-updated', handleTimerUpdated);
@@ -486,16 +537,19 @@ export const InterviewWorkspace = () => {
   );
 
   const handleProblemChange = async (probId) => {
+    if (!probId) return;
+    const targetLang =
+      problemLanguagesRef.current[probId] ||
+      interviewRef.current?.problems?.find((p) => p.id === probId)?.language ||
+      getStoredLanguage(id, probId) ||
+      'javascript';
+
+    setLanguage(targetLang);
+    setActiveProblemId(probId);
+
     if (userRole === 'INTERVIEWER') {
       try {
         await interviewApi.setActiveProblem(id, probId);
-        const targetLang =
-          problemLanguagesRef.current[probId] ||
-          interviewRef.current?.problems?.find((p) => p.id === probId)?.language ||
-          getStoredLanguage(id, probId) ||
-          'javascript';
-        setLanguage(targetLang);
-        setActiveProblemId(probId);
       } catch (err) {
         console.error('Failed to set active problem:', err);
       }
@@ -654,9 +708,29 @@ export const InterviewWorkspace = () => {
         <div className="glass-card" style={{ textAlign: 'center' }}>
           <h2>Access Error</h2>
           <div className="alert alert-error">{error}</div>
-          <button className="btn btn-primary" onClick={() => navigate('/dashboard')}>
-            Return to Dashboard
-          </button>
+          <div style={{ display: 'flex', gap: '0.65rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn"
+              style={{
+                width: 'auto',
+                padding: '0.5rem 1.1rem',
+                backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                color: 'var(--text-main)'
+              }}
+              onClick={() => window.location.reload()}
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ width: 'auto', padding: '0.5rem 1.1rem' }}
+              onClick={() => navigate('/dashboard')}
+            >
+              Return to Dashboard
+            </button>
+          </div>
         </div>
       </div>
     );
