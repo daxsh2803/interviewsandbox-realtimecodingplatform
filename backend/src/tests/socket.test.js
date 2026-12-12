@@ -457,6 +457,19 @@ describe('Socket.io Real-Time Transport', () => {
       await new Promise((r) => setTimeout(r, 40));
       expect(outsiderOfferDelivered).toBe(false);
 
+      // Media state (screen share flag) relays to peer in same room
+      const mediaStatePayload = await new Promise((resolve) => {
+        socketA.once('webrtc:media-state', resolve);
+        socketB.emit('webrtc:media-state', { audio: true, video: true, isScreenSharing: true });
+      });
+      expect(mediaStatePayload.socketId).toBe(socketB.id);
+      expect(mediaStatePayload.mediaState).toEqual({
+        audio: true,
+        video: true,
+        isScreenSharing: true,
+        screenSharing: true,
+      });
+
       // Leave call emits webrtc:peer-left
       const peerLeftPayload = await new Promise((resolve) => {
         socketA.once('webrtc:peer-left', resolve);

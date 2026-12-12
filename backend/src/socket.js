@@ -466,10 +466,12 @@ const initSocket = (httpServer) => {
           (typeof payload?.displayName === 'string' && payload.displayName.trim()) ||
           socket.data.displayName ||
           'Participant';
+        const isScreenSharing = Boolean(payload?.isScreenSharing ?? payload?.screenSharing);
         const mediaState = {
           audio: payload?.audio !== false,
           video: payload?.video !== false,
-          screenSharing: Boolean(payload?.screenSharing),
+          isScreenSharing,
+          screenSharing: isScreenSharing,
         };
 
         socket.data.inCall = true;
@@ -485,7 +487,12 @@ const initSocket = (httpServer) => {
             userId: s.data.userId,
             role: s.data.role,
             displayName: s.data.displayName || 'Participant',
-            mediaState: s.data.callMediaState || { audio: true, video: true, screenSharing: false },
+            mediaState: s.data.callMediaState || {
+              audio: true,
+              video: true,
+              isScreenSharing: false,
+              screenSharing: false,
+            },
           }));
 
         socket.emit('webrtc:existing-peers', { peers: existingPeers });
@@ -541,10 +548,12 @@ const initSocket = (httpServer) => {
     socket.on('webrtc:media-state', (payload = {}) => {
       const { interviewId, userId } = socket.data;
       if (!interviewId || !socket.data.inCall) return;
+      const isScreenSharing = Boolean(payload?.isScreenSharing ?? payload?.screenSharing);
       const mediaState = {
         audio: payload?.audio !== false,
         video: payload?.video !== false,
-        screenSharing: Boolean(payload?.screenSharing),
+        isScreenSharing,
+        screenSharing: isScreenSharing,
       };
       socket.data.callMediaState = mediaState;
       socket.to(`interview:${interviewId}`).emit('webrtc:media-state', {

@@ -99,7 +99,21 @@ export const useWebRTC = ({ interviewId, displayName, isJoined }) => {
     screenSharingRef.current = false;
   }, [cleanupPeerConnection, stopMediaTracks]);
 
+  const normalizeMediaState = useCallback((raw = {}) => {
+    const isScreenSharing = Boolean(raw.isScreenSharing ?? raw.screenSharing);
+    return {
+      audio: raw.audio !== false,
+      video: raw.video !== false,
+      isScreenSharing,
+      screenSharing: isScreenSharing,
+    };
+  }, []);
+
   const upsertRemotePeer = useCallback((socketId, patch) => {
+    const normalizedPatch = {
+      ...patch,
+      ...(patch.mediaState ? { mediaState: normalizeMediaState(patch.mediaState) } : {}),
+    };
     setRemotePeers((prev) => {
       const idx = prev.findIndex((p) => p.socketId === socketId);
       if (idx === -1) {
@@ -107,19 +121,24 @@ export const useWebRTC = ({ interviewId, displayName, isJoined }) => {
           ...prev,
           {
             socketId,
-            userId: patch.userId || null,
-            role: patch.role || '',
-            displayName: patch.displayName || 'Participant',
-            stream: patch.stream || null,
-            mediaState: patch.mediaState || { audio: true, video: true, screenSharing: false },
+            userId: normalizedPatch.userId || null,
+            role: normalizedPatch.role || '',
+            displayName: normalizedPatch.displayName || 'Participant',
+            stream: normalizedPatch.stream || null,
+            mediaState: normalizedPatch.mediaState || {
+              audio: true,
+              video: true,
+              isScreenSharing: false,
+              screenSharing: false,
+            },
           },
         ];
       }
       const next = [...prev];
-      next[idx] = { ...next[idx], ...patch };
+      next[idx] = { ...next[idx], ...normalizedPatch };
       return next;
     });
-  }, []);
+  }, [normalizeMediaState]);
 
   const emitMediaState = useCallback((nextAudio, nextVideo, nextScreen) => {
     const socket = getSocket();
@@ -127,7 +146,8 @@ export const useWebRTC = ({ interviewId, displayName, isJoined }) => {
       socket.emit('webrtc:media-state', {
         audio: nextAudio,
         video: nextVideo,
-        screenSharing: nextScreen,
+        isScreenSharing: Boolean(nextScreen),
+        screenSharing: Boolean(nextScreen),
       });
     }
   }, []);
@@ -398,6 +418,7 @@ export const useWebRTC = ({ interviewId, displayName, isJoined }) => {
       displayName: displayName || 'Participant',
       audio: audioEnabledRef.current,
       video: videoEnabledRef.current,
+      isScreenSharing: false,
       screenSharing: false,
     });
   }, [callConnecting, isJoined, displayName, clearNoticeAfter]);
