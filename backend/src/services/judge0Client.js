@@ -89,7 +89,10 @@ async function submitCode({ sourceCode, language, stdin, executionId, callbackUr
   if (!response.ok) {
     const text = await response.text();
     console.error(`Judge0 Submission Failed: ${response.status} - ${text}`);
-    throw new Error(`Judge0 API error: ${response.statusText}`);
+    const err = new Error(`Judge0 API error: ${response.statusText}`);
+    err.status = response.status;
+    err.isTransient = response.status === 429 || response.status >= 500;
+    throw err;
   }
 
   const data = await response.json();
@@ -119,7 +122,10 @@ async function getSubmission(token) {
   if (!response.ok) {
     const text = await response.text();
     console.error(`Judge0 getSubmission Failed: ${response.status} - ${text}`);
-    throw new Error(`Judge0 API error: ${response.statusText}`);
+    const err = new Error(`Judge0 API error: ${response.statusText}`);
+    err.status = response.status;
+    err.isTransient = response.status === 429 || response.status >= 500;
+    throw err;
   }
 
   return await response.json();

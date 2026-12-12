@@ -118,6 +118,17 @@ export const interviewApi = {
     return apiClient(`/interviews/${id}/playback${query}`);
   },
 
+  getWhiteboard: async (id) => {
+    return apiClient(`/interviews/${id}/whiteboard`);
+  },
+
+  saveWhiteboard: async (id, payload) => {
+    return apiClient(`/interviews/${id}/whiteboard`, {
+      method: 'PUT',
+      body: payload
+    });
+  },
+
   // Test Case Management APIs (INTERVIEWER only)
   getTestCases: async (interviewId, problemId) => {
     return apiClient(`/interviews/${interviewId}/problems/${problemId}/test-cases`);

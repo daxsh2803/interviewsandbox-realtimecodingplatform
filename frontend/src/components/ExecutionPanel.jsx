@@ -452,6 +452,8 @@ export const ExecutionPanel = ({
   const [submissionResult, setSubmissionResult] = useState(null);
   const [selectedCaseIdx, setSelectedCaseIdx] = useState(0);
   const [error, setError] = useState(null);
+  const [errorStatus, setErrorStatus] = useState(null);
+  const [rateLimitCountdown, setRateLimitCountdown] = useState(0);
   const [activeTab, setActiveTab] = useState('run'); // 'run' or 'submit'
   const [activeConsoleTab, setActiveConsoleTab] = useState('output'); // 'output', 'input', or 'submissions'
   const [customStdin, setCustomStdin] = useState('');
@@ -477,6 +479,8 @@ export const ExecutionPanel = ({
     setSubmissionResult(null);
     setSelectedCaseIdx(0);
     setError(null);
+    setErrorStatus(null);
+    setRateLimitCountdown(0);
     setSubmissionsHistory([]);
     setSelectedHistorySub(null);
     setSelectedHistoryCaseIdx(0);
@@ -557,6 +561,21 @@ export const ExecutionPanel = ({
     };
   }, [problemId, fetchSubmissionsHistory]);
 
+  useEffect(() => {
+    if (rateLimitCountdown <= 0) return;
+    const interval = setInterval(() => {
+      setRateLimitCountdown((prev) => {
+        if (prev <= 1) {
+          setError(null);
+          setErrorStatus(null);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [rateLimitCountdown]);
+
   const handleSelectCase = (idx) => {
     manualCaseSelectedRef.current = true;
     setSelectedCaseIdx(idx);
@@ -575,6 +594,8 @@ export const ExecutionPanel = ({
     if (!yDoc || !interviewId || !problemId) return;
 
     setError(null);
+    setErrorStatus(null);
+    setRateLimitCountdown(0);
     setIsRunning(true);
     setActiveTab('run');
     setActiveConsoleTab('output');
@@ -596,12 +617,17 @@ export const ExecutionPanel = ({
         ...prev,
         executionId: response.executionId,
         status: response.status,
+        queued: Boolean(response.queued),
         stdin: response.stdin,
         expectedOutput: response.expectedOutput,
         usedSampleTestCase: response.usedSampleTestCase
       }));
     } catch (err) {
       setError(err.message);
+      setErrorStatus(err.status || null);
+      if (err.status === 429) {
+        setRateLimitCountdown(err.retryAfterSeconds || 10);
+      }
       setIsRunning(false);
       setExecutionResult(null);
     }
@@ -611,6 +637,8 @@ export const ExecutionPanel = ({
     if (!yDoc || !interviewId || !problemId) return;
 
     setError(null);
+    setErrorStatus(null);
+    setRateLimitCountdown(0);
     setIsSubmitting(true);
     setActiveTab('submit');
     setActiveConsoleTab('output');
@@ -633,10 +661,18 @@ export const ExecutionPanel = ({
         if (prev?.submissionId === response.submissionId && Array.isArray(prev?.results)) {
           return prev;
         }
-        return { submissionId: response.submissionId, status: response.status };
+        return {
+          submissionId: response.submissionId,
+          status: response.status,
+          queued: Boolean(response.queued)
+        };
       });
     } catch (err) {
       setError(err.message);
+      setErrorStatus(err.status || null);
+      if (err.status === 429) {
+        setRateLimitCountdown(err.retryAfterSeconds || 10);
+      }
       setIsSubmitting(false);
       setSubmissionResult(null);
     }
@@ -926,7 +962,26 @@ export const ExecutionPanel = ({
       {/* Output Tab Content */}
       {activeConsoleTab === 'output' && (
         <div className="execution-output" style={{ padding: '0.75rem 1rem', overflowY: 'auto', flex: 1, fontFamily: 'monospace', fontSize: '0.9rem' }}>
-          {error && <div style={{ color: 'var(--error-color)', marginBottom: '0.5rem' }}>Error: {error}</div>}
+          {error && (
+            <div
+              style={{
+                padding: '0.55rem 0.75rem',
+                borderRadius: '6px',
+                marginBottom: '0.6rem',
+                border: '1px solid',
+                borderColor: errorStatus === 429 || errorStatus === 503 ? 'rgba(245, 158, 11, 0.45)' : 'rgba(239, 68, 68, 0.45)',
+                backgroundColor: errorStatus === 429 || errorStatus === 503 ? 'rgba(245, 158, 11, 0.12)' : 'rgba(239, 68, 68, 0.1)',
+                color: errorStatus === 429 || errorStatus === 503 ? '#fbbf24' : '#fca5a5',
+                fontSize: '0.84rem'
+              }}
+            >
+              {errorStatus === 429 && rateLimitCountdown > 0
+                ? `Rate limit reached — please wait ${rateLimitCountdown}s before running again.`
+                : errorStatus === 503
+                  ? `Server busy: ${error}`
+                  : `Error: ${error}`}
+            </div>
+          )}
 
           {!executionResult && !submissionResult && !error && (
             <p style={{ color: 'var(--text-muted)', margin: 0 }}>
@@ -940,8 +995,18 @@ export const ExecutionPanel = ({
                 status={executionResult.status}
                 executionTimeMs={executionResult.executionTimeMs}
                 memoryBytes={executionResult.memoryBytes}
-                extraLabel={executionResult.usedSampleTestCase ? 'Sample Run' : 'Custom Run'}
+                extraLabel={
+                  executionResult.status === 'Processing' && executionResult.queued
+                    ? 'Queued for execution...'
+                    : (executionResult.usedSampleTestCase ? 'Sample Run' : 'Custom Run')
+                }
               />
+
+              {executionResult.status === 'Processing' && executionResult.queued && (
+                <div style={{ color: '#fbbf24', fontSize: '0.8rem', marginBottom: '0.55rem' }}>
+                  Queued for execution... waiting for an available runner slot.
+                </div>
+              )}
 
               {/* Responsive Horizontal Grid for Input, Expected Output, and Actual Output */}
               {hasAnyRunData && (
@@ -1043,12 +1108,17 @@ export const ExecutionPanel = ({
                 totalCount={submissionResult.totalCount}
                 executionTimeMs={aggregateSubmitMetrics.maxTimeMs}
                 memoryBytes={aggregateSubmitMetrics.maxMemoryBytes}
+                extraLabel={
+                  submissionResult.status === 'Processing' && submissionResult.queued
+                    ? 'Queued for execution...'
+                    : undefined
+                }
               />
 
               {(submissionResult.status === 'Processing' || submissionResult.status === 'Submitting...') &&
                 (!submissionResult.results || submissionResult.results.length === 0) && (
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                    Evaluating test cases...
+                  <div style={{ color: submissionResult.queued ? '#fbbf24' : 'var(--text-muted)', fontSize: '0.85rem' }}>
+                    {submissionResult.queued ? 'Queued for execution... awaiting Judge0 worker slot.' : 'Evaluating test cases...'}
                   </div>
                 )}
 

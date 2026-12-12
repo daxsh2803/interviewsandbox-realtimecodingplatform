@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Copy, Check, X } from 'lucide-react';
 import { interviewApi } from '../api/interviewApi';
@@ -13,8 +13,12 @@ import { InterviewerNotesDrawer } from '../components/InterviewerNotesDrawer';
 import { IntegrityDrawer } from '../components/IntegrityDrawer';
 import { CodePlayback } from '../components/CodePlayback';
 import { TestCaseManagerModal } from '../components/TestCaseManagerModal';
+import { VideoCallOverlay } from '../components/VideoCallOverlay';
+import { useWebRTC } from '../hooks/useWebRTC';
 import { useYjsProvider } from '../api/useYjsProvider';
 import { useAuth } from '../context/AuthContext';
+
+const WhiteboardPanel = lazy(() => import('../components/WhiteboardPanel'));
 
 const SPLIT_LEFT_STORAGE_KEY = 'interviewsandbox:workspaceLeftPct';
 const SPLIT_CONSOLE_STORAGE_KEY = 'interviewsandbox:workspaceConsolePct';
@@ -101,9 +105,24 @@ export const InterviewWorkspace = () => {
   const [demoBannerDismissed, setDemoBannerDismissed] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
-  // Editor state (backend PG + Redis is source of truth per problem)
+  // Editor & Whiteboard mode state (backend PG + Redis is source of truth per problem)
+  const [workspaceMode, setWorkspaceMode] = useState('code'); // 'code' | 'whiteboard'
+  const [whiteboardOpened, setWhiteboardOpened] = useState(false);
   const [problemLanguages, setProblemLanguages] = useState({});
   const [language, setLanguage] = useState('javascript');
+
+  const handleChangeWorkspaceMode = useCallback((mode) => {
+    setWorkspaceMode(mode);
+    if (mode === 'whiteboard') {
+      setWhiteboardOpened(true);
+    }
+  }, []);
+
+  const webrtc = useWebRTC({
+    interviewId: id,
+    displayName: user?.name || user?.email || 'Participant',
+    isJoined: isInterviewJoined,
+  });
 
   const workspaceMainRef = useRef(null);
   const workspaceRightRef = useRef(null);
@@ -774,6 +793,12 @@ export const InterviewWorkspace = () => {
         clockOffsetMs={clockOffsetMs}
         onExtendTimer={handleExtendTimer}
         extendingTimer={extendingTimer}
+        workspaceMode={workspaceMode}
+        onChangeWorkspaceMode={handleChangeWorkspaceMode}
+        callActive={webrtc.callActive}
+        callConnecting={webrtc.callConnecting}
+        onToggleCall={webrtc.toggleCall}
+        callPeerCount={webrtc.remotePeers.length}
       />
 
       {showDemoHelper && (
@@ -1150,7 +1175,11 @@ export const InterviewWorkspace = () => {
         </div>
       )}
       
-      <div ref={workspaceMainRef} className="workspace-main">
+      <div
+        ref={workspaceMainRef}
+        className="workspace-main"
+        style={{ display: workspaceMode === 'code' ? 'flex' : 'none' }}
+      >
         <div
           className="workspace-left"
           style={{ width: `${leftWidthPct}%` }}
@@ -1222,6 +1251,48 @@ export const InterviewWorkspace = () => {
           />
         </div>
       </div>
+
+      {whiteboardOpened && (
+        <div
+          style={{
+            display: workspaceMode === 'whiteboard' ? 'flex' : 'none',
+            flex: 1,
+            minHeight: 0,
+            flexDirection: 'column',
+            overflow: 'hidden'
+          }}
+        >
+          <Suspense
+            fallback={
+              <div className="loader-container" style={{ flex: 1 }}>
+                <div className="spinner"></div>
+              </div>
+            }
+          >
+            <WhiteboardPanel
+              interviewId={id}
+              readOnly={isCompleted || (userRole !== 'INTERVIEWER' && editorLocked)}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      <VideoCallOverlay
+        callActive={webrtc.callActive}
+        localStream={webrtc.localStream}
+        remotePeers={webrtc.remotePeers}
+        localLabel={user?.name || user?.email || 'You'}
+        audioEnabled={webrtc.audioEnabled}
+        videoEnabled={webrtc.videoEnabled}
+        screenSharing={webrtc.screenSharing}
+        callError={webrtc.callError}
+        callNotice={webrtc.callNotice}
+        onDismissError={webrtc.dismissCallError}
+        onToggleAudio={webrtc.toggleAudio}
+        onToggleVideo={webrtc.toggleVideo}
+        onToggleScreenShare={webrtc.toggleScreenShare}
+        onLeaveCall={webrtc.leaveCall}
+      />
     </div>
   );
 }

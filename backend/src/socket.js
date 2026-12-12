@@ -5,6 +5,13 @@ const db = require('./db');
 const { registerYjsHandlers, cleanupSocketFromDocs, cleanupAwarenessForSocket } = require('./yjsManager');
 const { createAdapter } = require('@socket.io/redis-adapter');
 const { redisClient, pubClient, subClient } = require('./db/redis');
+const {
+  sanitizeWhiteboardPayload,
+  scheduleDebouncedWhiteboardSave,
+  saveWhiteboardNow,
+  clearPendingWhiteboardTimers,
+  isEditorLocked,
+} = require('./controllers/whiteboardController');
 
 let io;
 
@@ -56,6 +63,14 @@ const initSocket = (httpServer) => {
 
       // Broadcast awareness removal for any tracked clientIds before leaving the room
       cleanupAwarenessForSocket(socket);
+
+      if (socket.data.inCall) {
+        socket.data.inCall = false;
+        socket.to(roomName).emit('webrtc:peer-left', {
+          socketId: socket.id,
+          userId,
+        });
+      }
 
       socket.leave(roomName);
       if (role === 'INTERVIEWER') {
@@ -126,9 +141,11 @@ const initSocket = (httpServer) => {
 
         // Verify participation and interview status
         const participantResult = await db.query(
-          `SELECT ip.role, i.status, i.started_at, i.timer_ends_at, i.duration_minutes
+          `SELECT ip.role, i.status, i.started_at, i.timer_ends_at, i.duration_minutes,
+                  u.name AS user_name, u.email AS user_email
            FROM interview_participants ip
            JOIN interviews i ON ip.interview_id = i.id
+           LEFT JOIN users u ON ip.user_id = u.id
            WHERE ip.interview_id = $1 AND ip.user_id = $2`,
           [interviewId, userId]
         );
@@ -139,7 +156,15 @@ const initSocket = (httpServer) => {
           });
         }
 
-        const { role, status, started_at, timer_ends_at, duration_minutes } = participantResult.rows[0];
+        const {
+          role,
+          status,
+          started_at,
+          timer_ends_at,
+          duration_minutes,
+          user_name,
+          user_email
+        } = participantResult.rows[0];
 
         if (status === 'COMPLETED' || status === 'CANCELLED') {
           return socket.emit('interview:error', {
@@ -156,6 +181,7 @@ const initSocket = (httpServer) => {
         // Store metadata
         socket.data.interviewId = interviewId;
         socket.data.role = role;
+        socket.data.displayName = user_name || user_email || 'Participant';
 
         // Join room (and interviewer-only sub-room for private telemetry/updates)
         socket.join(roomName);
@@ -321,6 +347,213 @@ const initSocket = (httpServer) => {
       }
     });
 
+    // Collaborative Whiteboard Real-Time Sync & Debounced Persistence
+    socket.on('whiteboard:update', async (payload = {}) => {
+      try {
+        const { interviewId, userId, role } = socket.data;
+        if (!interviewId) {
+          return socket.emit('whiteboard:error', {
+            message: 'Must join an interview room before updating whiteboard'
+          });
+        }
+        if (payload?.interviewId && payload.interviewId !== interviewId) {
+          return socket.emit('whiteboard:error', {
+            message: 'Unauthorized: Room mismatch for whiteboard update'
+          });
+        }
+
+        const sanitized = sanitizeWhiteboardPayload(payload?.elements, payload?.app_state);
+        if (sanitized.error) {
+          return socket.emit('whiteboard:error', { message: sanitized.error });
+        }
+
+        const statusRes = await db.query(
+          'SELECT status FROM interviews WHERE id = $1',
+          [interviewId]
+        );
+        const status = statusRes?.rows?.[0]?.status;
+        if (status === 'COMPLETED' || status === 'CANCELLED') {
+          return socket.emit('whiteboard:error', {
+            message: 'Interview has ended; whiteboard is read-only'
+          });
+        }
+
+        if (role !== 'INTERVIEWER') {
+          const locked = await isEditorLocked(interviewId);
+          if (locked) {
+            return socket.emit('whiteboard:error', {
+              message: 'Whiteboard is locked while editor is locked'
+            });
+          }
+        }
+
+        const roomName = `interview:${interviewId}`;
+        socket.to(roomName).emit('whiteboard:update', {
+          interviewId,
+          elements: sanitized.elements,
+          app_state: sanitized.appState,
+          updatedBy: userId,
+        });
+
+        scheduleDebouncedWhiteboardSave(interviewId, sanitized.elements, sanitized.appState);
+      } catch (err) {
+        console.error('Socket whiteboard:update error:', err);
+      }
+    });
+
+    socket.on('whiteboard:clear', async (payload = {}) => {
+      try {
+        const { interviewId, userId, role } = socket.data;
+        if (!interviewId) {
+          return socket.emit('whiteboard:error', {
+            message: 'Must join an interview room before clearing whiteboard'
+          });
+        }
+        if (payload?.interviewId && payload.interviewId !== interviewId) {
+          return socket.emit('whiteboard:error', {
+            message: 'Unauthorized: Room mismatch for whiteboard clear'
+          });
+        }
+
+        const statusRes = await db.query(
+          'SELECT status FROM interviews WHERE id = $1',
+          [interviewId]
+        );
+        const status = statusRes?.rows?.[0]?.status;
+        if (status === 'COMPLETED' || status === 'CANCELLED') {
+          return socket.emit('whiteboard:error', {
+            message: 'Interview has ended; whiteboard is read-only'
+          });
+        }
+
+        if (role !== 'INTERVIEWER') {
+          if (status && status !== 'IN_PROGRESS') {
+            return socket.emit('whiteboard:error', {
+              message: 'Candidates can only clear the whiteboard while the interview is live'
+            });
+          }
+          const locked = await isEditorLocked(interviewId);
+          if (locked) {
+            return socket.emit('whiteboard:error', {
+              message: 'Whiteboard is locked while editor is locked'
+            });
+          }
+        }
+
+        await saveWhiteboardNow(interviewId, [], {});
+
+        io.to(`interview:${interviewId}`).emit('whiteboard:cleared', {
+          interviewId,
+          clearedBy: userId,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        console.error('Socket whiteboard:clear error:', err);
+      }
+    });
+
+    // Room-Scoped Peer-to-Peer WebRTC Signaling
+    socket.on('webrtc:join-call', async (payload = {}) => {
+      try {
+        const { interviewId, userId, role } = socket.data;
+        if (!interviewId) {
+          return socket.emit('webrtc:error', {
+            message: 'Must join an interview room before joining the call'
+          });
+        }
+
+        const displayName =
+          (typeof payload?.displayName === 'string' && payload.displayName.trim()) ||
+          socket.data.displayName ||
+          'Participant';
+        const mediaState = {
+          audio: payload?.audio !== false,
+          video: payload?.video !== false,
+          screenSharing: Boolean(payload?.screenSharing),
+        };
+
+        socket.data.inCall = true;
+        socket.data.displayName = displayName;
+        socket.data.callMediaState = mediaState;
+
+        const roomName = `interview:${interviewId}`;
+        const roomSockets = await io.in(roomName).fetchSockets();
+        const existingPeers = roomSockets
+          .filter((s) => s.id !== socket.id && s.data?.inCall)
+          .map((s) => ({
+            socketId: s.id,
+            userId: s.data.userId,
+            role: s.data.role,
+            displayName: s.data.displayName || 'Participant',
+            mediaState: s.data.callMediaState || { audio: true, video: true, screenSharing: false },
+          }));
+
+        socket.emit('webrtc:existing-peers', { peers: existingPeers });
+        socket.to(roomName).emit('webrtc:peer-joined', {
+          socketId: socket.id,
+          userId,
+          role,
+          displayName,
+          mediaState,
+        });
+      } catch (err) {
+        console.error('Socket webrtc:join-call error:', err);
+      }
+    });
+
+    socket.on('webrtc:leave-call', () => {
+      const { interviewId, userId } = socket.data;
+      if (!interviewId || !socket.data.inCall) return;
+      socket.data.inCall = false;
+      socket.to(`interview:${interviewId}`).emit('webrtc:peer-left', {
+        socketId: socket.id,
+        userId,
+      });
+    });
+
+    const relayWebRtcSignal = async (eventName, payload = {}) => {
+      try {
+        const { interviewId, userId, role, displayName } = socket.data;
+        if (!interviewId || !payload?.targetSocketId) return;
+
+        const roomName = `interview:${interviewId}`;
+        const roomSockets = await io.in(roomName).fetchSockets();
+        const targetInRoom = roomSockets.some((s) => s.id === payload.targetSocketId);
+        if (!targetInRoom) return;
+
+        io.to(payload.targetSocketId).emit(eventName, {
+          fromSocketId: socket.id,
+          userId,
+          role,
+          displayName: displayName || 'Participant',
+          ...(payload.sdp !== undefined ? { sdp: payload.sdp } : {}),
+          ...(payload.candidate !== undefined ? { candidate: payload.candidate } : {}),
+        });
+      } catch (err) {
+        console.error(`Socket ${eventName} error:`, err);
+      }
+    };
+
+    socket.on('webrtc:offer', (payload) => relayWebRtcSignal('webrtc:offer', payload));
+    socket.on('webrtc:answer', (payload) => relayWebRtcSignal('webrtc:answer', payload));
+    socket.on('webrtc:ice-candidate', (payload) => relayWebRtcSignal('webrtc:ice-candidate', payload));
+
+    socket.on('webrtc:media-state', (payload = {}) => {
+      const { interviewId, userId } = socket.data;
+      if (!interviewId || !socket.data.inCall) return;
+      const mediaState = {
+        audio: payload?.audio !== false,
+        video: payload?.video !== false,
+        screenSharing: Boolean(payload?.screenSharing),
+      };
+      socket.data.callMediaState = mediaState;
+      socket.to(`interview:${interviewId}`).emit('webrtc:media-state', {
+        socketId: socket.id,
+        userId,
+        mediaState,
+      });
+    });
+
     // Leave Interview Room
     socket.on('interview:leave', async () => {
       await handleLeaveInterview(socket);
@@ -331,6 +564,12 @@ const initSocket = (httpServer) => {
       await handleLeaveInterview(socket);
     });
   });
+
+  const origClose = io.close.bind(io);
+  io.close = (cb) => {
+    clearPendingWhiteboardTimers();
+    return origClose(cb);
+  };
 
   return io;
 };

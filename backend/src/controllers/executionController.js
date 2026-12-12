@@ -1,5 +1,6 @@
 const db = require('../db');
 const judge0Client = require('../services/judge0Client');
+const { executionQueue } = require('../services/executionQueue');
 const { getSocketIo } = require('../socket');
 const config = require('../config');
 
@@ -50,6 +51,14 @@ exports.executeCode = async (req, res, next) => {
 
     if (interviewRes.rows[0].status === 'COMPLETED' || interviewRes.rows[0].status === 'CANCELLED') {
       return res.status(403).json({ error: 'Interview is no longer active.' });
+    }
+
+    if (executionQueue.isSaturated()) {
+      res.set('Retry-After', '5');
+      return res.status(503).json({
+        error: 'Execution queue is busy. Please try again in a few seconds.',
+        retryAfterSeconds: 5,
+      });
     }
 
     // Determine effective code, stdin, and sample test case usage
@@ -137,8 +146,11 @@ exports.executeCode = async (req, res, next) => {
       });
     }
 
-    // Submit to Judge0 async
-    judge0Client.submitCode({
+    const preQueueMetrics = executionQueue.getMetrics();
+    const isQueued = preQueueMetrics.activeJobs >= executionQueue.maxConcurrency;
+
+    // Submit to Judge0 via bounded-concurrency queue with transient retry
+    executionQueue.enqueue('run', () => judge0Client.submitCode({
       sourceCode: codeToExecute,
       language,
       stdin: effectiveStdin,
@@ -146,7 +158,7 @@ exports.executeCode = async (req, res, next) => {
       callbackUrlOverride: config.judge0.callbackUrl
         ? `${config.judge0.callbackUrl}?secret=${encodeURIComponent(config.judge0.callbackSecret)}&base64=true&id=${executionId}`
         : undefined
-    })
+    }))
       .then(async (token) => {
         // Save the token
         await db.query(`UPDATE code_executions SET judge0_token = $1 WHERE id = $2`, [token, executionId]);
@@ -187,6 +199,7 @@ exports.executeCode = async (req, res, next) => {
       message: 'Execution submitted',
       executionId,
       status: 'Processing',
+      queued: isQueued,
       stdin: effectiveStdin,
       expectedOutput,
       usedSampleTestCase

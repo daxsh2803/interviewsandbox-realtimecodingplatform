@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock } from 'lucide-react';
+import { Clock, Code2, PenTool, Video, PhoneOff } from 'lucide-react';
 
 const formatCountdown = (totalSeconds) => {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -16,7 +16,13 @@ export const WorkspaceHeader = ({
   participants = [],
   clockOffsetMs = 0,
   onExtendTimer,
-  extendingTimer = false
+  extendingTimer = false,
+  workspaceMode = 'code',
+  onChangeWorkspaceMode,
+  callActive = false,
+  callConnecting = false,
+  onToggleCall,
+  callPeerCount = 0
 }) => {
   const navigate = useNavigate();
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -119,9 +125,110 @@ export const WorkspaceHeader = ({
         <h2 style={{ fontSize: '1.15rem', margin: 0, marginLeft: '0.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {interview?.title || 'Loading...'}
         </h2>
+
+        {onChangeWorkspaceMode && (
+          <div
+            role="tablist"
+            aria-label="Workspace mode"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              marginLeft: '0.75rem',
+              padding: '0.16rem',
+              borderRadius: '7px',
+              backgroundColor: 'rgba(15, 17, 26, 0.7)',
+              border: '1px solid var(--border-color)',
+              gap: '0.16rem',
+              flexShrink: 0
+            }}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={workspaceMode === 'code'}
+              onClick={() => onChangeWorkspaceMode('code')}
+              style={{
+                width: 'auto',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.32rem',
+                padding: '0.24rem 0.62rem',
+                fontSize: '0.77rem',
+                fontWeight: 600,
+                borderRadius: '5px',
+                border: 'none',
+                backgroundColor: workspaceMode === 'code' ? 'var(--primary, #6366f1)' : 'transparent',
+                color: workspaceMode === 'code' ? '#ffffff' : 'var(--text-muted)',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <Code2 size={13} />
+              <span>Code</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={workspaceMode === 'whiteboard'}
+              onClick={() => onChangeWorkspaceMode('whiteboard')}
+              style={{
+                width: 'auto',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.32rem',
+                padding: '0.24rem 0.62rem',
+                fontSize: '0.77rem',
+                fontWeight: 600,
+                borderRadius: '5px',
+                border: 'none',
+                backgroundColor: workspaceMode === 'whiteboard' ? 'var(--primary, #6366f1)' : 'transparent',
+                color: workspaceMode === 'whiteboard' ? '#ffffff' : 'var(--text-muted)',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <PenTool size={13} />
+              <span>Whiteboard</span>
+            </button>
+          </div>
+        )}
       </div>
       
       <div className="workspace-header-right">
+        {onToggleCall && interview && (
+          <button
+            type="button"
+            onClick={onToggleCall}
+            disabled={callConnecting}
+            title={callActive ? 'Leave audio/video call' : 'Join peer-to-peer audio/video call'}
+            style={{
+              width: 'auto',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+              padding: '0.26rem 0.65rem',
+              fontSize: '0.77rem',
+              fontWeight: 600,
+              borderRadius: '9999px',
+              border: '1px solid',
+              borderColor: callActive ? 'rgba(239, 68, 68, 0.45)' : 'rgba(34, 197, 94, 0.4)',
+              backgroundColor: callActive ? 'rgba(239, 68, 68, 0.16)' : 'rgba(34, 197, 94, 0.14)',
+              color: callActive ? '#fca5a5' : '#4ade80',
+              cursor: callConnecting ? 'wait' : 'pointer',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            {callActive ? <PhoneOff size={13} /> : <Video size={13} />}
+            <span>
+              {callConnecting
+                ? 'Joining...'
+                : callActive
+                  ? `In Call${callPeerCount > 0 ? ` (${callPeerCount + 1})` : ''}`
+                  : 'Join Call'}
+            </span>
+          </button>
+        )}
+
         {renderTimerControl()}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', marginRight: '0.25rem', borderRight: '1px solid var(--border-color)', borderLeft: '1px solid var(--border-color)', padding: '0 0.85rem' }}>

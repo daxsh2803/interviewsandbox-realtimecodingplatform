@@ -90,7 +90,17 @@ export async function apiClient(endpoint, { method = 'GET', body, headers: custo
   if (!response.ok) {
     // Standardize error throwing based on backend format
     const errorMessage = data.error || data.message || `Request failed (${response.status})`;
-    throw new Error(errorMessage);
+    const err = new Error(errorMessage);
+    err.status = response.status;
+    const retryAfterHeader = response.headers?.get?.('Retry-After');
+    const retryAfter =
+      data.retryAfterSeconds ??
+      (retryAfterHeader ? parseInt(retryAfterHeader, 10) : null);
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+      err.retryAfterSeconds = retryAfter;
+    }
+    err.data = data;
+    throw err;
   }
 
   return data;

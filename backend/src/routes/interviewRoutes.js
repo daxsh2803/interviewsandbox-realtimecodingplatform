@@ -31,12 +31,12 @@ router.put('/:id/problems/:problemId/language', requireParticipant, interviewCon
 const executionController = require('../controllers/executionController');
 const submissionController = require('../controllers/submissionController');
 const testCaseController = require('../controllers/testCaseController');
-const { executionRateLimiter } = require('../middleware/rateLimiter');
+const { executionRateLimiter, submissionRateLimiter } = require('../middleware/rateLimiter');
 
 router.post('/:id/execute', requireParticipant, executionRateLimiter, executionController.executeCode);
 
 // Submission API
-router.post('/:id/problems/:problemId/submit', requireParticipant, executionRateLimiter, submissionController.submitCode);
+router.post('/:id/problems/:problemId/submit', requireParticipant, submissionRateLimiter, submissionController.submitCode);
 
 // Test case APIs
 router.get('/:id/problems/:problemId/test-cases', interviewerOnly, testCaseController.getTestCases);
@@ -46,13 +46,17 @@ router.delete('/:id/problems/:problemId/test-cases/:testCaseId', interviewerOnly
 const reportController = require('../controllers/reportController');
 const integrityController = require('../controllers/integrityController');
 
-// Report, Evaluation, Integrity, & Playback APIs
+// Report, Evaluation, Integrity, Playback, & Whiteboard APIs
 router.get('/:id/report', interviewerOnly, reportController.getInterviewReport);
 router.get('/:id/history', interviewerOnly, reportController.getInterviewReport); // Alias
 router.get('/:id/submissions', requireParticipant, submissionController.getSubmissions);
 router.get('/:id/snapshots', requireParticipant, reportController.getSnapshots);
 router.get('/:id/playback', interviewerOnly, reportController.getPlayback);
 router.get('/:id/integrity-events', interviewerOnly, integrityController.getIntegrityEvents);
+
+const whiteboardController = require('../controllers/whiteboardController');
+router.get('/:id/whiteboard', requireParticipant, whiteboardController.getWhiteboard);
+router.put('/:id/whiteboard', requireParticipant, whiteboardController.upsertWhiteboard);
 
 // Interviewer Evaluation & Notes APIs
 router.get('/:id/evaluation', interviewerOnly, reportController.getEvaluation);

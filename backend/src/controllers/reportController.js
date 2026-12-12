@@ -206,6 +206,28 @@ exports.getInterviewReport = async (req, res, next) => {
     const integrityEvents = integrityRes?.rows || [];
     const integritySummary = buildIntegritySummary(integrityEvents);
 
+    let whiteboard = {
+      interview_id: id,
+      elements: [],
+      app_state: {},
+      updated_at: null,
+    };
+    try {
+      const wbRes = await db.query(
+        'SELECT interview_id, elements, app_state, updated_at FROM interview_whiteboards WHERE interview_id = $1',
+        [id]
+      );
+      const wbRow = wbRes?.rows?.[0];
+      if (wbRow) {
+        whiteboard = {
+          interview_id: wbRow.interview_id,
+          elements: Array.isArray(wbRow.elements) ? wbRow.elements : [],
+          app_state: wbRow.app_state && typeof wbRow.app_state === 'object' ? wbRow.app_state : {},
+          updated_at: wbRow.updated_at || null,
+        };
+      }
+    } catch (e) {}
+
     res.json({
       interview,
       participants: participantsRes.rows,
@@ -221,6 +243,7 @@ exports.getInterviewReport = async (req, res, next) => {
         snapshotCount,
         available: snapshotCount > 0,
       },
+      whiteboard,
     });
   } catch (error) {
     next(error);

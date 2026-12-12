@@ -7,6 +7,7 @@ import { getSocket } from '../api/socketClient';
 import { useAuth } from '../context/AuthContext';
 import { CodePlayback } from '../components/CodePlayback';
 import { formatDurationHuman, formatIntegrityEventDescription } from '../components/IntegrityDrawer';
+import { WhiteboardCanvas } from '../components/WhiteboardCanvas';
 
 const CRITERIA = [
   { key: 'problem_solving', label: 'Problem Solving' },
@@ -847,6 +848,39 @@ export const InterviewReport = () => {
             </div>
           )}
         </div>
+
+        {/* System Design Whiteboard Preview (shown when non-empty elements exist) */}
+        {Array.isArray(report.whiteboard?.elements) && report.whiteboard.elements.length > 0 && (
+          <div className="report-card" style={cardStyle}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <div>
+                <h2 style={{ fontSize: '1.15rem', margin: 0 }}>System Design Whiteboard</h2>
+                <div className="report-muted" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                  Read-only snapshot ({report.whiteboard.elements.length} diagram elements)
+                </div>
+              </div>
+              {report.whiteboard.updated_at && (
+                <span className="report-muted" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                  Last updated: {new Date(report.whiteboard.updated_at).toLocaleString()}
+                </span>
+              )}
+            </div>
+            <div
+              style={{
+                height: '320px',
+                borderRadius: '8px',
+                border: '1px solid var(--border-color)',
+                overflow: 'hidden',
+                backgroundColor: '#0b0d14'
+              }}
+            >
+              <WhiteboardCanvas
+                elements={report.whiteboard.elements}
+                autoFit={true}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Assigned Problems: Final Code, Submission Metrics & Code Timeline Playback */}
         <div className="report-card" style={cardStyle}>

@@ -1,5 +1,6 @@
 const db = require('../db');
 const judge0Client = require('../services/judge0Client');
+const { executionQueue } = require('../services/executionQueue');
 const { getSocketIo } = require('../socket');
 const config = require('../config');
 
@@ -190,6 +191,17 @@ exports.submitCode = async (req, res, next) => {
       return res.status(400).json({ error: 'No test cases defined for this problem.' });
     }
 
+    if (executionQueue.isSaturated()) {
+      res.set('Retry-After', '5');
+      return res.status(503).json({
+        error: 'Execution queue is busy. Please try again in a few seconds.',
+        retryAfterSeconds: 5,
+      });
+    }
+
+    const preQueueMetrics = executionQueue.getMetrics();
+    const isQueued = preQueueMetrics.activeJobs >= executionQueue.maxConcurrency;
+
     // Insert submission
     const insertSub = await db.query(
       `INSERT INTO submissions (interview_id, user_id, problem_id, language, source_code, status)
@@ -208,7 +220,12 @@ exports.submitCode = async (req, res, next) => {
     }
 
     // Send HTTP 202
-    res.status(202).json({ message: 'Submission accepted', submissionId, status: 'Processing' });
+    res.status(202).json({
+      message: 'Submission accepted',
+      submissionId,
+      status: 'Processing',
+      queued: isQueued,
+    });
 
     // Background processing
     (async () => {
@@ -238,10 +255,10 @@ exports.submitCode = async (req, res, next) => {
           driverCode: driver,
         });
 
-        // Step 2: Submit to Judge0
+        // Step 2: Submit to Judge0 via bounded-concurrency queue
         for (const { resultId, tc } of placeholders) {
           try {
-            const token = await judge0Client.submitCode({
+            const token = await executionQueue.enqueue('submit', () => judge0Client.submitCode({
               sourceCode: codeToSubmit,
               language,
               stdin: tc.input,
@@ -249,7 +266,7 @@ exports.submitCode = async (req, res, next) => {
               callbackUrlOverride: config.judge0.callbackUrl
                 ? `${config.judge0.callbackUrl}?secret=${encodeURIComponent(config.judge0.callbackSecret)}&type=submission&base64=true&id=${resultId}`
                 : undefined
-            });
+            }));
             await db.query(`UPDATE submission_results SET judge0_token = $1 WHERE id = $2`, [token, resultId]);
 
             // If callback cannot reach us (e.g. localhost), start polling fallback

@@ -71,6 +71,13 @@ const getDatabaseUrl = () => {
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isProduction = nodeEnv === 'production';
+const isTest = nodeEnv === 'test';
+
+const parseIntWithDefault = (value, fallback) => {
+  if (value === undefined || value === null || value === '') return fallback;
+  const parsed = parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
 
 module.exports = {
   port: process.env.PORT || 5000,
@@ -124,9 +131,29 @@ module.exports = {
   },
 
   executionRateLimit: {
-    windowMs:
-      parseInt(process.env.EXEC_RATE_LIMIT_WINDOW_MS, 10) || 10000,
-    max: parseInt(process.env.EXEC_RATE_LIMIT_MAX, 10) || 5,
+    windowMs: parseIntWithDefault(
+      process.env.RUN_RATE_LIMIT_WINDOW_MS || process.env.EXEC_RATE_LIMIT_WINDOW_MS,
+      isTest ? 10000 : 60000
+    ),
+    max: parseIntWithDefault(
+      process.env.RUN_RATE_LIMIT_MAX || process.env.EXEC_RATE_LIMIT_MAX,
+      isTest ? 5 : 15
+    ),
+    submitWindowMs: parseIntWithDefault(
+      process.env.SUBMIT_RATE_LIMIT_WINDOW_MS || process.env.EXEC_RATE_LIMIT_WINDOW_MS,
+      60000
+    ),
+    submitMax: parseIntWithDefault(
+      process.env.SUBMIT_RATE_LIMIT_MAX,
+      10
+    ),
+  },
+
+  executionQueue: {
+    maxConcurrency: Math.max(1, parseIntWithDefault(process.env.EXECUTION_MAX_CONCURRENCY, 4)),
+    maxQueueSize: Math.max(1, parseIntWithDefault(process.env.EXECUTION_MAX_QUEUE_SIZE, 25)),
+    maxRetries: Math.max(0, parseIntWithDefault(process.env.EXECUTION_MAX_RETRIES, 2)),
+    retryBaseDelayMs: Math.max(1, parseIntWithDefault(process.env.EXECUTION_RETRY_BASE_DELAY_MS, 250)),
   },
 
   yjsUpdateRateLimit: {

@@ -1,4 +1,8 @@
-const { authRateLimiter, createAuthRateLimiter } = require('../middleware/rateLimiter');
+const {
+  authRateLimiter,
+  createAuthRateLimiter,
+  createExecutionRateLimiter,
+} = require('../middleware/rateLimiter');
 const { redisClient, connectPromise, closeRedis } = require('../db/redis');
 
 describe('Rate Limiter Middleware', () => {
@@ -142,5 +146,52 @@ describe('Rate Limiter Middleware', () => {
       error: 'Too many authentication attempts. Please try again later.'
     });
     expect(next).toHaveBeenCalledTimes(2);
+  });
+
+  it('should enforce per-user execution rate limits with Retry-After and in-memory fallback', async () => {
+    const userId = `exec-rl-user-${Date.now()}`;
+    const execReq = { ...req, user: { userId } };
+
+    const redisLimiter = createExecutionRateLimiter({
+      redisClient,
+      keyPrefix: 'ratelimit:auth:exec-test:',
+      max: 2,
+      windowMs: 60000,
+    });
+
+    await redisLimiter(execReq, res, next);
+    await redisLimiter(execReq, res, next);
+    expect(next).toHaveBeenCalledTimes(2);
+
+    await redisLimiter(execReq, res, next);
+    expect(res.status).toHaveBeenCalledWith(429);
+    expect(res.set).toHaveBeenCalledWith('Retry-After', expect.any(String));
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        error: expect.stringMatching(/Too many code executions/i),
+        retryAfterSeconds: expect.any(Number),
+      })
+    );
+
+    // In-memory fallback when Redis is closed
+    const resFallback = {
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn(),
+      set: jest.fn().mockReturnThis(),
+    };
+    const nextFallback = jest.fn();
+    const fallbackLimiter = createExecutionRateLimiter({
+      redisClient: { isOpen: false, isReady: false },
+      keyPrefix: 'ratelimit:execute:fallback-test:',
+      max: 1,
+      windowMs: 30000,
+    });
+
+    await fallbackLimiter(execReq, resFallback, nextFallback);
+    expect(nextFallback).toHaveBeenCalledTimes(1);
+
+    await fallbackLimiter(execReq, resFallback, nextFallback);
+    expect(resFallback.status).toHaveBeenCalledWith(429);
+    expect(resFallback.set).toHaveBeenCalledWith('Retry-After', expect.any(String));
   });
 });

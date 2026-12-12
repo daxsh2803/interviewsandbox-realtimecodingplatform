@@ -27,6 +27,8 @@ const gracefulShutdown = async (signal) => {
   reconciliationWorker.stop();
   const { stopAllPolling } = require('./src/services/judge0PollingService');
   stopAllPolling();
+  const { clearPendingWhiteboardTimers } = require('./src/controllers/whiteboardController');
+  clearPendingWhiteboardTimers();
 
   const forceExitTimeout = setTimeout(() => {
     console.error('Graceful shutdown timed out (10s). Forcing exit.');

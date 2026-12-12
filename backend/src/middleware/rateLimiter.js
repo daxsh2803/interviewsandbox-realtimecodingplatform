@@ -125,37 +125,143 @@ const createAuthRateLimiter = (options = {}) => {
 
 const authRateLimiter = createAuthRateLimiter();
 
-// Distributed rate limiter using Redis
-// Limits each user to a certain number of execution requests per time window
-const executionRateLimiter = async (req, res, next) => {
-  try {
-    const userId = req.user.userId;
-    const windowMs = config.executionRateLimit.windowMs || 10000;
-    const maxRequests = config.executionRateLimit.max || 5;
+// Distributed per-user execution rate limiter using Redis with atomic INCR + PEXPIRE
+// and automatic in-memory fallback when Redis is closed/unavailable.
+const createExecutionRateLimiter = (options = {}) => {
+  const keyPrefix = options.keyPrefix || 'ratelimit:execute:';
+  const getClient = () => {
+    if (options.redisClient !== undefined) return options.redisClient;
+    return redisClient;
+  };
+  const getWindowMs = () => {
+    if (typeof options.getWindowMs === 'function') return options.getWindowMs();
+    return options.windowMs || config.executionRateLimit.windowMs || 60000;
+  };
+  const getMaxRequests = () => {
+    if (typeof options.getMax === 'function') return options.getMax();
+    return options.max || config.executionRateLimit.max || 15;
+  };
 
-    const key = `ratelimit:execute:${userId}`;
-
-    const currentCount = await redisClient.incr(key);
-
-    if (currentCount === 1) {
-      await redisClient.pExpire(key, windowMs);
+  return async function executionLimiterMiddleware(req, res, next) {
+    if (
+      process.env.NODE_ENV === 'test' &&
+      options.bypassInTest &&
+      process.env.ENABLE_EXEC_RATE_LIMIT_IN_TEST !== 'true'
+    ) {
+      return next();
     }
 
-    if (currentCount > maxRequests) {
-      return res.status(429).json({ error: 'Too many execution requests. Please wait.' });
+    const userId = req.user?.userId || req.ip || 'anonymous';
+    const windowMs = getWindowMs();
+    const maxRequests = getMaxRequests();
+    const key = `${keyPrefix}${userId}`;
+
+    try {
+      const client = getClient();
+
+      if (client === redisClient && !client.isOpen && typeof connectPromise !== 'undefined') {
+        let timeoutId;
+        try {
+          const timeoutPromise = new Promise((_, reject) => {
+            timeoutId = setTimeout(() => reject(new Error('timeout')), 500);
+          });
+          await Promise.race([connectPromise, timeoutPromise]);
+        } catch (_) {
+        } finally {
+          if (timeoutId) clearTimeout(timeoutId);
+        }
+      }
+
+      if (client && client.isOpen && client.isReady) {
+        const currentCount = await client.incr(key);
+        let ttlMs;
+
+        if (currentCount === 1) {
+          await client.pExpire(key, windowMs);
+          ttlMs = windowMs;
+        } else {
+          const pttl = await client.pTTL(key);
+          if (pttl < 0) {
+            await client.pExpire(key, windowMs);
+            ttlMs = windowMs;
+          } else {
+            ttlMs = pttl;
+          }
+        }
+
+        const resetSeconds = Math.max(1, Math.ceil(ttlMs / 1000));
+
+        if (typeof res.set === 'function') {
+          res.set('RateLimit-Limit', String(maxRequests));
+          res.set('RateLimit-Remaining', String(Math.max(0, maxRequests - currentCount)));
+          res.set('RateLimit-Reset', String(resetSeconds));
+        }
+
+        if (currentCount > maxRequests) {
+          if (typeof res.set === 'function') {
+            res.set('Retry-After', String(resetSeconds));
+          }
+          return res.status(429).json({
+            error: `Too many code executions. Please wait ${resetSeconds}s before trying again.`,
+            retryAfterSeconds: resetSeconds,
+          });
+        }
+
+        return next();
+      }
+    } catch (error) {
+      console.error('Execution rate limiter Redis error:', error);
     }
 
-    next();
-  } catch (error) {
-    console.error('Rate limiter error:', error);
-    // On Redis error, fail open to not block valid requests
-    next();
-  }
+    // Automatic in-memory fallback if Redis is unavailable/closed
+    const now = Date.now();
+    let record = fallbackRateLimitCache.get(key);
+    if (!record || now > record.resetTime) {
+      record = { count: 1, resetTime: now + windowMs };
+      fallbackRateLimitCache.set(key, record);
+    } else {
+      record.count++;
+    }
+
+    const resetSeconds = Math.max(1, Math.ceil(Math.max(0, record.resetTime - now) / 1000));
+
+    if (typeof res.set === 'function') {
+      res.set('RateLimit-Limit', String(maxRequests));
+      res.set('RateLimit-Remaining', String(Math.max(0, maxRequests - record.count)));
+      res.set('RateLimit-Reset', String(resetSeconds));
+    }
+
+    if (record.count > maxRequests) {
+      if (typeof res.set === 'function') {
+        res.set('Retry-After', String(resetSeconds));
+      }
+      return res.status(429).json({
+        error: `Too many code executions. Please wait ${resetSeconds}s before trying again.`,
+        retryAfterSeconds: resetSeconds,
+      });
+    }
+
+    return next();
+  };
 };
+
+const executionRateLimiter = createExecutionRateLimiter({
+  keyPrefix: 'ratelimit:execute:',
+  getWindowMs: () => config.executionRateLimit.windowMs,
+  getMax: () => config.executionRateLimit.max,
+});
+
+const submissionRateLimiter = createExecutionRateLimiter({
+  keyPrefix: 'ratelimit:submit:',
+  getWindowMs: () => config.executionRateLimit.submitWindowMs,
+  getMax: () => config.executionRateLimit.submitMax,
+});
 
 module.exports = {
   createAuthRateLimiter,
   authRateLimiter,
+  createExecutionRateLimiter,
   executionRateLimiter,
+  submissionRateLimiter,
   fallbackRateLimitCache
 };

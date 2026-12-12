@@ -1,5 +1,6 @@
 const db = require('../db');
 const { redisClient } = require('../db/redis');
+const { executionQueue } = require('../services/executionQueue');
 
 const checkHealth = async (req, res, next) => {
   let dbStatus = 'disconnected';
@@ -23,7 +24,10 @@ const checkHealth = async (req, res, next) => {
     status: 'ok',
     timestamp: new Date().toISOString(),
     postgres: dbStatus,
-    redis: redisStatus
+    redis: redisStatus,
+    metrics: {
+      execution: executionQueue.getMetrics(),
+    },
   });
 };
 
