@@ -446,7 +446,7 @@ describe('Execution API', () => {
     );
   });
 
-  it('should auto-invoke function-only JS on custom problems without driver_code and load sample input', async () => {
+  it('should execute code directly without auto-wrapping when custom problem has no driver_code', async () => {
     judge0Client.submitCode.mockResolvedValue('mock-token-auto');
 
     const customProb = await db.query(
@@ -467,23 +467,21 @@ describe('Execution API', () => {
     const { redisClient } = require('../db/redis');
     await redisClient.del(`ratelimit:execute:${user.id}`);
 
+    const userSource = 'function bubbleSort(nums) { return [...nums].sort((a, b) => a - b); }';
     const res = await request(app)
       .post(`/api/interviews/${interview.id}/execute`)
       .set('Cookie', `auth_token=${token}`)
       .send({
         problemId: pId,
         language: 'javascript',
-        sourceCode: 'function bubbleSort(nums) { return [...nums].sort((a, b) => a - b); }'
+        sourceCode: userSource
       });
 
     expect(res.status).toBe(202);
-    expect(res.body.usedSampleTestCase).toBe(true);
-    expect(res.body.stdin).toBe('7 3 4 5');
-    expect(res.body.expectedOutput).toBe('3 4 5 7');
+    expect(res.body.usedSampleTestCase).toBe(false);
     expect(judge0Client.submitCode).toHaveBeenCalledWith(
       expect.objectContaining({
-        stdin: '7 3 4 5',
-        sourceCode: expect.stringContaining('__runnerFn')
+        sourceCode: userSource
       })
     );
   });

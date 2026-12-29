@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { problemApi } from '../api/problemApi';
 import { interviewApi } from '../api/interviewApi';
+import { MarkdownRenderer } from './MarkdownRenderer';
 
 export const ProblemPanel = ({
   problems = [],
@@ -287,12 +288,35 @@ export const ProblemPanel = ({
           {activeProblem.difficulty}
         </span>
 
-        <div
-          className="problem-description"
-          style={{ marginTop: '1.5rem', whiteSpace: 'pre-wrap', lineHeight: '1.6' }}
-        >
-          {activeProblem.description}
+        <div className="problem-description" style={{ marginTop: '1.25rem' }}>
+          <MarkdownRenderer content={activeProblem.description} />
         </div>
+
+        {activeProblem.constraints && String(activeProblem.constraints).trim() && (
+          <div
+            style={{
+              marginTop: '1.25rem',
+              padding: '0.75rem 0.9rem',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border-color)',
+              backgroundColor: 'rgba(15, 17, 26, 0.55)'
+            }}
+          >
+            <div
+              style={{
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                color: 'var(--text-muted)',
+                marginBottom: '0.45rem'
+              }}
+            >
+              Constraints
+            </div>
+            <MarkdownRenderer content={activeProblem.constraints} />
+          </div>
+        )}
       </div>
 
       {isInterviewer && renderModal()}

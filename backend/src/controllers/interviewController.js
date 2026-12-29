@@ -98,7 +98,7 @@ exports.getInterviews = async (req, res, next) => {
   }
 };
 
-const ALLOWED_EDITOR_LANGUAGES = ['javascript', 'python', 'cpp', 'java', 'c'];
+const { LANGUAGE_IDS: ALLOWED_EDITOR_LANGUAGES } = require('../config/languages');
 
 const getProblemLanguageRedisKey = (interviewId, problemId) =>
   `interview:${interviewId}:problem:${problemId}:language`;
@@ -144,7 +144,7 @@ exports.getInterviewById = async (req, res, next) => {
     `, [id]);
 
     const problemsResult = await db.query(`
-      SELECT p.id, p.title, p.description, p.difficulty, p.created_by, p.created_at, p.starter_code, ip.language
+      SELECT p.id, p.title, p.description, p.difficulty, p.created_by, p.created_at, p.starter_code, p.constraints, ip.language
       FROM interview_problems ip
       JOIN problems p ON ip.problem_id = p.id
       WHERE ip.interview_id = $1

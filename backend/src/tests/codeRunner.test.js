@@ -1,8 +1,7 @@
-const { spawnSync } = require('child_process');
 const { isStandaloneCode, prepareExecutableCode } = require('../utils/codeRunner');
 
-describe('codeRunner Utility', () => {
-  describe('Rule 1: Standalone Program Detection', () => {
+describe('codeRunner Utility (Deterministic Mode A / Mode B Contract)', () => {
+  describe('Standalone Program Detection', () => {
     it('passes standalone JavaScript programs untouched even when driverCode exists', () => {
       const driverCode = '{{USER_CODE}}\n// seeded driver';
       const fsCode = "const fs = require('fs');\nconsole.log(fs.readFileSync(0, 'utf8').trim());";
@@ -33,15 +32,18 @@ describe('codeRunner Utility', () => {
       expect(prepareExecutableCode({ sourceCode: topLevelPrint, language: 'python', driverCode })).toBe(topLevelPrint);
     });
 
-    it('passes standalone C++ and Java programs untouched even when driverCode exists', () => {
+    it('passes standalone C++, C, and Java programs untouched even when driverCode exists', () => {
       const driverCode = '{{USER_CODE}}\n// seeded driver';
       const cppMain = '#include <iostream>\nint main() { std::cout << 42 << std::endl; return 0; }';
+      const cMain = '#include <stdio.h>\nint main() { printf("42\\n"); return 0; }';
       const javaMain = 'public class Main {\n  public static void main(String[] args) {\n    System.out.println(42);\n  }\n}';
 
       expect(isStandaloneCode(cppMain, 'cpp')).toBe(true);
+      expect(isStandaloneCode(cMain, 'c')).toBe(true);
       expect(isStandaloneCode(javaMain, 'java')).toBe(true);
 
       expect(prepareExecutableCode({ sourceCode: cppMain, language: 'cpp', driverCode })).toBe(cppMain);
+      expect(prepareExecutableCode({ sourceCode: cMain, language: 'c', driverCode })).toBe(cMain);
       expect(prepareExecutableCode({ sourceCode: javaMain, language: 'java', driverCode })).toBe(javaMain);
     });
 
@@ -52,186 +54,83 @@ describe('codeRunner Utility', () => {
     });
   });
 
-  describe('Rule 2: Existing Seeded driverCode', () => {
-    it('uses driverCode verbatim when provided and source is function-only', () => {
-      const driverCode = '// HEADER\n{{USER_CODE}}\n// FOOTER';
-      const userCode = 'var twoSum = function(nums, target) { return [0, 1]; };';
+  describe('Mode A: Explicit driver_code Harness', () => {
+    it('stitches function-only user code using {{USER_CODE}} across all 5 languages', () => {
+      const cases = [
+        {
+          language: 'javascript',
+          userCode: 'function merge(intervals) { return intervals; }',
+          driverCode: '{{USER_CODE}}\nconsole.log(JSON.stringify(merge([[1,3]])));',
+          expected: 'function merge(intervals) { return intervals; }\nconsole.log(JSON.stringify(merge([[1,3]])));',
+        },
+        {
+          language: 'python',
+          userCode: 'def merge(intervals):\n    return intervals',
+          driverCode: 'import json\n{{USER_CODE}}\nprint(json.dumps(merge([[1,3]])))',
+          expected: 'import json\ndef merge(intervals):\n    return intervals\nprint(json.dumps(merge([[1,3]])))',
+        },
+        {
+          language: 'cpp',
+          userCode: 'class Solution { public: int f(int x) { return x; } };',
+          driverCode: '#include <iostream>\n{{USER_CODE}}\nint main() { Solution s; std::cout << s.f(5); }',
+          expected: '#include <iostream>\nclass Solution { public: int f(int x) { return x; } };\nint main() { Solution s; std::cout << s.f(5); }',
+        },
+        {
+          language: 'java',
+          userCode: 'class Solution { int f(int x) { return x; } }',
+          driverCode: 'import java.util.*;\n{{USER_CODE}}\npublic class Main { public static void main(String[] a) { System.out.println(new Solution().f(5)); } }',
+          expected: 'import java.util.*;\nclass Solution { int f(int x) { return x; } }\npublic class Main { public static void main(String[] a) { System.out.println(new Solution().f(5)); } }',
+        },
+        {
+          language: 'c',
+          userCode: 'int square(int x) { return x * x; }',
+          driverCode: '#include <stdio.h>\n{{USER_CODE}}\nint main() { printf("%d", square(4)); return 0; }',
+          expected: '#include <stdio.h>\nint square(int x) { return x * x; }\nint main() { printf("%d", square(4)); return 0; }',
+        },
+      ];
 
-      const prepared = prepareExecutableCode({
-        sourceCode: userCode,
-        language: 'javascript',
-        driverCode,
-      });
-
-      expect(prepared).toBe('// HEADER\nvar twoSum = function(nums, target) { return [0, 1]; };\n// FOOTER');
-    });
-  });
-
-  describe('Rule 3: Generic Auto-Invoker (No driverCode)', () => {
-    it('executes function-only JS (var expression & arbitrary function names) cleanly via Node', () => {
-      const solveCode = `var solve = function(nums) {
-  return [...nums].sort((a, b) => a - b);
-};`;
-      const wrappedSolve = prepareExecutableCode({
-        sourceCode: solveCode,
-        language: 'javascript',
-      });
-      const proc1 = spawnSync('node', ['-e', wrappedSolve], {
-        input: '7 3 4 5',
-        encoding: 'utf8',
-      });
-      expect(proc1.status).toBe(0);
-      expect(proc1.stdout.trim()).toBe('3 4 5 7');
-
-      const bubbleCode = `function swapHelper(a, i, j) {
-  const t = a[i]; a[i] = a[j]; a[j] = t;
-}
-function bubbleSort(arr) {
-  const res = [...arr];
-  for (let i = 0; i < res.length; i++) {
-    for (let j = 0; j + 1 < res.length - i; j++) {
-      if (res[j] > res[j + 1]) swapHelper(res, j, j + 1);
-    }
-  }
-  return res;
-}`;
-      const wrappedBubble = prepareExecutableCode({
-        sourceCode: bubbleCode,
-        language: 'javascript',
-      });
-      const proc2 = spawnSync('node', ['-e', wrappedBubble], {
-        input: '7 3 4 5',
-        encoding: 'utf8',
-      });
-      expect(proc2.status).toBe(0);
-      expect(proc2.stdout.trim()).toBe('3 4 5 7');
-    });
-
-    it('supports JS arrow functions, multi-arg inputs, booleans, and leaves plain scripts unchanged', () => {
-      const arrowCode = 'const addAndCompare = (nums, target) => nums[0] + nums[1] === target;';
-      const wrappedArrow = prepareExecutableCode({
-        sourceCode: arrowCode,
-        language: 'javascript',
-      });
-      const proc = spawnSync('node', ['-e', wrappedArrow], {
-        input: '2 7\n9',
-        encoding: 'utf8',
-      });
-      expect(proc.status).toBe(0);
-      expect(proc.stdout.trim()).toBe('true');
-
-      const plainScript = 'const x = 1 + 2;';
-      expect(prepareExecutableCode({ sourceCode: plainScript, language: 'javascript' })).toBe(plainScript);
-    });
-
-    it('generates valid Python auto-invoker and executes cleanly when Python is installed', () => {
-      const pyCode = `def bubble_sort(arr):
-    res = list(arr)
-    n = len(res)
-    for i in range(n):
-        for j in range(0, n - i - 1):
-            if res[j] > res[j + 1]:
-                res[j], res[j + 1] = res[j + 1], res[j]
-    return res`;
-
-      const wrappedPy = prepareExecutableCode({
-        sourceCode: pyCode,
-        language: 'python',
-      });
-
-      expect(wrappedPy).toContain('def __runner_invoke():');
-      expect(wrappedPy).toContain('__inspect.signature');
-
-      const pyCheck = spawnSync('python', ['--version'], { encoding: 'utf8' });
-      if (pyCheck.status === 0) {
-        const proc = spawnSync('python', ['-c', wrappedPy], {
-          input: '7 3 4 5',
-          encoding: 'utf8',
-        });
-        expect(proc.status).toBe(0);
-        expect(proc.stdout.trim()).toBe('3 4 5 7');
+      for (const tc of cases) {
+        expect(
+          prepareExecutableCode({
+            sourceCode: tc.userCode,
+            language: tc.language,
+            driverCode: tc.driverCode,
+          })
+        ).toBe(tc.expected);
       }
     });
 
-    it('generates valid C++ auto-invoker for arbitrary top-level & Solution functions and leaves unrecognized untouched', () => {
-      const cppFreeFn = `vector<int> customSort(vector<int>& nums) {
-    sort(nums.begin(), nums.end());
-    return nums;
-}`;
-      const wrappedCpp = prepareExecutableCode({
-        sourceCode: cppFreeFn,
-        language: 'cpp',
-      });
+    it('appends driver_code below user code when {{USER_CODE}} placeholder is omitted', () => {
+      const userCode = 'function add(a, b) { return a + b; }';
+      const driverCode = 'console.log(add(2, 3));';
 
-      expect(wrappedCpp).toContain('#include <iostream>');
-      expect(wrappedCpp).toContain('#include <vector>');
-      expect(wrappedCpp).toContain('using namespace std;');
-      expect(wrappedCpp).toContain('int main()');
-      expect(wrappedCpp).toContain('customSort(__arg_0)');
-
-      const cppBoolFn = `class Solution {
-public:
-    bool checkEven(int n) { return n % 2 == 0; }
-};`;
-      const wrappedCppBool = prepareExecutableCode({
-        sourceCode: cppBoolFn,
-        language: 'cpp',
-      });
-      expect(wrappedCppBool).toContain('Solution __sol;');
-      expect(wrappedCppBool).toContain('__sol.checkEven(__arg_0)');
-      expect(wrappedCppBool).toContain('(__res ? "true" : "false")');
-
-      const unrecognizedCpp = `struct CustomNode { int val; };
-CustomNode makeNode(CustomNode a) { return a; }`;
-      expect(prepareExecutableCode({ sourceCode: unrecognizedCpp, language: 'cpp' })).toBe(unrecognizedCpp);
+      expect(
+        prepareExecutableCode({
+          sourceCode: userCode,
+          language: 'javascript',
+          driverCode,
+        })
+      ).toBe(`${userCode}\n\n${driverCode}`);
     });
+  });
 
-    it('generates valid Java auto-invoker for arbitrary class/bare methods and leaves unrecognized untouched', () => {
-      const javaSolution = `class Solution {
-    public int[] sortNums(int[] nums) {
-        Arrays.sort(nums);
-        return nums;
-    }
-}`;
-      const wrappedJava = prepareExecutableCode({
-        sourceCode: javaSolution,
-        language: 'java',
-      });
-      expect(wrappedJava).toContain('import java.util.*;');
-      expect(wrappedJava).toContain('public class Main');
-      expect(wrappedJava).toContain('public static void main(String[] args)');
-      expect(wrappedJava).toContain('Solution __sol = new Solution();');
-      expect(wrappedJava).toContain('__sol.sortNums(__arg0)');
+  describe('Mode B: No driver_code (Direct Execution, Zero Auto-Wrapping)', () => {
+    it('returns sourceCode untouched without injecting any speculative wrapper across all languages', () => {
+      const jsFn = 'var mergeIntervals = function(intervals) {\n  return intervals.map((x) => x);\n};';
+      const pyFn = 'def merge_intervals(intervals):\n    return intervals';
+      const cppFn = 'class Solution { public: int solve(int x) { return x; } };';
+      const javaFn = 'class Solution { public int solve(int x) { return x; } }';
+      const cFn = 'int solve(int x) { return x; }';
 
-      const publicJavaSolution = `public class Solution {
-    public int addOne(int x) {
-        return x + 1;
-    }
-}`;
-      const wrappedPublicJava = prepareExecutableCode({
-        sourceCode: publicJavaSolution,
-        language: 'java',
-      });
-      expect(wrappedPublicJava).not.toMatch(/\bpublic\s+class\s+Solution\b/);
-      expect(wrappedPublicJava).toMatch(/\bclass\s+Solution\b/);
-      expect(wrappedPublicJava).toContain('public class Main');
-      expect(wrappedPublicJava).toContain('__sol.addOne(__arg0)');
+      expect(prepareExecutableCode({ sourceCode: jsFn, language: 'javascript' })).toBe(jsFn);
+      expect(prepareExecutableCode({ sourceCode: pyFn, language: 'python' })).toBe(pyFn);
+      expect(prepareExecutableCode({ sourceCode: cppFn, language: 'cpp' })).toBe(cppFn);
+      expect(prepareExecutableCode({ sourceCode: javaFn, language: 'java' })).toBe(javaFn);
+      expect(prepareExecutableCode({ sourceCode: cFn, language: 'c' })).toBe(cFn);
 
-      const javaBareMethod = `public static boolean isPositive(int x) {
-    return x > 0;
-}`;
-      const wrappedBareJava = prepareExecutableCode({
-        sourceCode: javaBareMethod,
-        language: 'java',
-      });
-      expect(wrappedBareJava).toContain('public class Main');
-      expect(wrappedBareJava).toContain('isPositive(__arg0)');
-      expect(wrappedBareJava).toContain('__res ? "true" : "false"');
-
-      const unrecognizedJava = `class Helper {
-    public Object transform(Map<String, Object> m) { return m; }
-}`;
-      expect(prepareExecutableCode({ sourceCode: unrecognizedJava, language: 'java' })).toBe(unrecognizedJava);
+      // Explicitly verify no heuristic __runnerFn or __runner_invoke is injected
+      expect(prepareExecutableCode({ sourceCode: jsFn, language: 'javascript', driverCode: '' })).not.toContain('__runnerFn');
+      expect(prepareExecutableCode({ sourceCode: pyFn, language: 'python', driverCode: '   ' })).not.toContain('__runner_invoke');
     });
   });
 });

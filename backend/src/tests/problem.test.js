@@ -167,6 +167,71 @@ describe('Problem Endpoints', () => {
       expect(res.body.problem.test_cases).toHaveLength(2);
       expect(res.body.problem.driver_code).toBeUndefined();
     });
+
+    it('should create a problem with optional driver_code including c language', async () => {
+      const driverCode = {
+        javascript: '{{USER_CODE}}\nconsole.log(solve());',
+        c: '#include <stdio.h>\n{{USER_CODE}}\nint main() { return 0; }'
+      };
+      db.query.mockResolvedValueOnce({
+        rows: [{
+          id: 'prob-driver-1',
+          title: 'Merge Intervals',
+          description: 'Merge overlapping intervals',
+          difficulty: 'MEDIUM',
+          created_by: '1',
+          starter_code: { javascript: 'function merge(intervals) {}' },
+          driver_code: driverCode
+        }]
+      });
+
+      const res = await authHeader(request(app).post('/api/problems'))
+        .send({
+          title: 'Merge Intervals',
+          description: 'Merge overlapping intervals',
+          difficulty: 'MEDIUM',
+          starter_code: { javascript: 'function merge(intervals) {}' },
+          driver_code: driverCode
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.problem.driver_code).toEqual(driverCode);
+    });
+
+    it('should reject non-object driver_code with 400', async () => {
+      const res = await authHeader(request(app).post('/api/problems'))
+        .send({
+          title: 'Bad Driver',
+          description: 'desc',
+          difficulty: 'EASY',
+          driver_code: 'not-an-object'
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/driver_code/i);
+    });
+
+    it('should reject unknown language keys in starter_code or driver_code with 400', async () => {
+      const resStarter = await authHeader(request(app).post('/api/problems'))
+        .send({
+          title: 'Bad Lang',
+          description: 'desc',
+          difficulty: 'EASY',
+          starter_code: { ruby: 'puts 1' }
+        });
+      expect(resStarter.status).toBe(400);
+      expect(resStarter.body.error).toMatch(/Unsupported language key/i);
+
+      const resDriver = await authHeader(request(app).post('/api/problems'))
+        .send({
+          title: 'Bad Lang Driver',
+          description: 'desc',
+          difficulty: 'EASY',
+          driver_code: { rust: 'fn main() {}' }
+        });
+      expect(resDriver.status).toBe(400);
+      expect(resDriver.body.error).toMatch(/Unsupported language key/i);
+    });
   });
 
   describe('GET /api/problems', () => {
@@ -221,10 +286,15 @@ describe('Problem Endpoints', () => {
       expect(res.status).toBe(404);
     });
 
-    it('should redact hidden test cases when caller is not the problem owner', async () => {
+    it('should redact hidden test cases and driver_code when caller is not the problem owner', async () => {
       db.query
         .mockResolvedValueOnce({
-          rows: [{ id: 'prob-other', created_by: 'other-user', title: 'Secret' }]
+          rows: [{
+            id: 'prob-other',
+            created_by: 'other-user',
+            title: 'Secret',
+            driver_code: { javascript: '{{USER_CODE}}\nconsole.log(1);' }
+          }]
         })
         .mockResolvedValueOnce({
           rows: [{ id: 'tc-pub', input: '1 2', expected_output: '3', is_hidden: false }]
@@ -241,10 +311,15 @@ describe('Problem Endpoints', () => {
       expect(res.body.problem.test_cases).toHaveLength(1);
     });
 
-    it('should return both public and hidden test cases for the problem owner', async () => {
+    it('should return both public and hidden test cases and driver_code for the problem owner', async () => {
       db.query
         .mockResolvedValueOnce({
-          rows: [{ id: 'prob-owned', created_by: '1', title: 'Owned' }]
+          rows: [{
+            id: 'prob-owned',
+            created_by: '1',
+            title: 'Owned',
+            driver_code: { javascript: '{{USER_CODE}}\nconsole.log(1);' }
+          }]
         })
         .mockResolvedValueOnce({
           rows: [
@@ -256,6 +331,7 @@ describe('Problem Endpoints', () => {
       const res = await authHeader(request(app).get('/api/problems/prob-owned'));
 
       expect(res.status).toBe(200);
+      expect(res.body.problem.driver_code).toEqual({ javascript: '{{USER_CODE}}\nconsole.log(1);' });
       expect(res.body.problem.test_cases).toHaveLength(2);
       expect(db.query).toHaveBeenLastCalledWith(
         expect.not.stringContaining('is_hidden = false'),
@@ -306,6 +382,35 @@ describe('Problem Endpoints', () => {
       expect(db.query).toHaveBeenLastCalledWith(
         expect.stringContaining('starter_code = $4::jsonb'),
         ['Updated', 'desc', 'HARD', JSON.stringify({ javascript: 'const x = 1;' }), '1']
+      );
+    });
+
+    it('should update driver_code when provided by owner', async () => {
+      const driver = { python: 'import sys\n{{USER_CODE}}\nprint(solve())' };
+      db.query.mockResolvedValueOnce({ rows: [{ created_by: '1' }] });
+      db.query.mockResolvedValueOnce({
+        rows: [{
+          id: '1',
+          title: 'Updated',
+          description: 'desc',
+          difficulty: 'MEDIUM',
+          driver_code: driver
+        }]
+      });
+
+      const res = await authHeader(request(app).put('/api/problems/1'))
+        .send({
+          title: 'Updated',
+          description: 'desc',
+          difficulty: 'MEDIUM',
+          driver_code: driver
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.problem.driver_code).toEqual(driver);
+      expect(db.query).toHaveBeenLastCalledWith(
+        expect.stringContaining('driver_code = $4::jsonb'),
+        ['Updated', 'desc', 'MEDIUM', JSON.stringify(driver), '1']
       );
     });
 

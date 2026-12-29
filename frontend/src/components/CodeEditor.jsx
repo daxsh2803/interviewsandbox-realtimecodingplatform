@@ -2,6 +2,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import Editor from '@monaco-editor/react';
 import { MonacoBinding } from 'y-monaco';
 import { Settings } from 'lucide-react';
+import { SUPPORTED_LANGUAGES, getDefaultStub } from '../config/languages';
 
 const EDITOR_SETTINGS_STORAGE_KEY = 'interviewsandbox:editorSettings';
 const DEFAULT_EDITOR_SETTINGS = {
@@ -37,15 +38,20 @@ const loadEditorSettings = () => {
   }
 };
 
-const LANGUAGES = [
-  { id: 'javascript', name: 'JavaScript' },
-  { id: 'python', name: 'Python' },
-  { id: 'java', name: 'Java' },
-  { id: 'cpp', name: 'C++' },
-  { id: 'c', name: 'C' }
-];
+const LANGUAGES = SUPPORTED_LANGUAGES.map((lang) => ({
+  id: lang.id,
+  name: lang.label
+}));
 
 const normalizeLF = (str) => (typeof str === 'string' ? str.replace(/\r\n/g, '\n') : '');
+
+const getStarterForLanguage = (problem, lang) => {
+  const raw = problem?.starter_code?.[lang];
+  if (typeof raw === 'string' && raw.trim().length > 0) {
+    return normalizeLF(raw);
+  }
+  return getDefaultStub(lang);
+};
 
 const hexToRgba = (hex, alpha = 0.25) => {
   if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) {
@@ -82,6 +88,7 @@ export const CodeEditor = ({
   const awarenessStyleRef = useRef(null);
   const onLargePasteRef = useRef(onLargePaste);
   onLargePasteRef.current = onLargePaste;
+  const draftsRef = useRef(new Map());
   const [isBound, setIsBound] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [editorSettings, setEditorSettings] = useState(loadEditorSettings);
@@ -282,13 +289,11 @@ export const CodeEditor = ({
   // 2. Yjs-safe Auto-fill when problem is selected / assigned
   // Only auto-insert if initial Yjs sync has completed AND the editor is currently empty
   useEffect(() => {
-    if (!yDoc || !activeProblem?.starter_code || yDoc.problemId !== activeProblem.id) return;
+    if (!yDoc || !activeProblem?.id || yDoc.problemId !== activeProblem.id) return;
 
     const checkAndFillStarter = () => {
       if (readOnly) return;
-      const rawStarter = activeProblem.starter_code[language];
-      if (!rawStarter) return;
-      const starterCode = normalizeLF(rawStarter);
+      const starterCode = getStarterForLanguage(activeProblem, language);
 
       editor?.getModel()?.setEOL(0);
 
@@ -327,12 +332,13 @@ export const CodeEditor = ({
     };
   }, [yDoc, activeProblem, language, readOnly, editor]);
 
-  // 3. Language switch with seamless starter code replacement if unmodified
+  // 3. Language switch with per-language draft preservation and stub fallback
   const handleLanguageChange = (e) => {
     const newLang = e.target.value;
+    const prevLang = language;
     setLanguage(newLang);
 
-    if (!yDoc || !activeProblem?.starter_code || readOnly) {
+    if (!yDoc || !activeProblem?.id || readOnly || newLang === prevLang) {
       return;
     }
 
@@ -344,15 +350,18 @@ export const CodeEditor = ({
 
     const yText = yDoc.getText('sourceCode');
     const currentCode = normalizeLF(yText.toString());
-    const currentTrimmed = currentCode.trim();
+    const prevKey = `${activeProblem.id}:${prevLang}`;
+    const nextKey = `${activeProblem.id}:${newLang}`;
 
-    // Check if the editor is empty OR matches ANY of the problem's starter templates
-    const starterTemplates = Object.values(activeProblem.starter_code).map(s => typeof s === 'string' ? normalizeLF(s).trim() : '');
-    const isStarterOrEmpty = currentTrimmed === '' || starterTemplates.some(s => s && s === currentTrimmed);
+    // Preserve outgoing language draft so switching back never loses edits
+    draftsRef.current.set(prevKey, currentCode);
 
-    const rawStarter = activeProblem.starter_code[newLang];
-    if (isStarterOrEmpty && rawStarter) {
-      const newStarter = normalizeLF(rawStarter);
+    // Restore saved draft for target language, or load its starter template / stub
+    const nextCode = draftsRef.current.has(nextKey)
+      ? draftsRef.current.get(nextKey)
+      : getStarterForLanguage(activeProblem, newLang);
+
+    if (nextCode !== currentCode) {
       yDoc.transact(() => {
         if (yText.length > 0) {
           yText.delete(0, yText.length);
@@ -360,17 +369,15 @@ export const CodeEditor = ({
       }, 'starter-lang-wipe');
 
       yDoc.transact(() => {
-        yText.insert(0, newStarter);
+        yText.insert(0, nextCode);
       }, 'starter-lang-insert');
     }
   };
 
-  // 4. Reset to Starter Code handler with lightweight confirmation
+  // 4. Reset to Starter Code (or language stub fallback) with lightweight confirmation
   const handleResetStarter = () => {
-    if (!yDoc || !activeProblem?.starter_code || readOnly) return;
-    const rawStarter = activeProblem.starter_code[language];
-    if (!rawStarter) return;
-    const targetStarter = normalizeLF(rawStarter);
+    if (!yDoc || !activeProblem?.id || readOnly) return;
+    const targetStarter = getStarterForLanguage(activeProblem, language);
 
     editor?.getModel()?.setEOL(0);
 
@@ -382,6 +389,8 @@ export const CodeEditor = ({
       const confirmed = window.confirm('Reset code to starter template? Your current edits will be replaced.');
       if (!confirmed) return;
     }
+
+    draftsRef.current.delete(`${activeProblem.id}:${language}`);
 
     // Wipe first in one transaction, then insert cleanly in the next
     // to prevent y-monaco CRLF offset drift on replace
@@ -396,7 +405,7 @@ export const CodeEditor = ({
     }, 'starter-reset-insert');
   };
 
-  const hasStarter = Boolean(activeProblem?.starter_code?.[language]);
+  const hasStarter = Boolean(activeProblem?.id);
 
   return (
     <div className="code-editor-container" data-collaborative={isBound ? "ready" : "connecting"}>

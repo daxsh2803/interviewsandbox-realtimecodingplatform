@@ -1,7 +1,7 @@
 const db = require('../db');
+const { LANGUAGE_IDS: ALLOWED_LANGUAGES } = require('../config/languages');
 
 const ALLOWED_SNAPSHOT_TRIGGERS = ['INTERVAL', 'RUN', 'SUBMIT', 'LANGUAGE_CHANGE', 'FINAL'];
-const ALLOWED_LANGUAGES = ['javascript', 'python', 'cpp', 'java', 'c'];
 
 const normalizeLanguage = (lang) => {
   if (typeof lang !== 'string') return 'javascript';

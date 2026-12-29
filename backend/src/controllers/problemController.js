@@ -1,26 +1,27 @@
 const db = require('../db');
-
-const ALLOWED_STARTER_LANGUAGES = ['javascript', 'python', 'cpp', 'java'];
+const { LANGUAGE_IDS: ALLOWED_CODE_LANGUAGES } = require('../config/languages');
 
 /**
- * Validates and normalizes an optional starter_code JSONB map.
- * Returns { value } (undefined if omitted) or { error }.
+ * Validates and normalizes an optional JSONB code map (starter_code or driver_code).
+ * Rejects unknown language keys or non-string values with { error }.
  */
-const parseStarterCode = (raw) => {
+const parseCodeMap = (raw, fieldName) => {
   if (raw === undefined) {
     return { value: undefined };
   }
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { error: 'starter_code must be an object mapping language keys to strings' };
+    return { error: `${fieldName} must be an object mapping language keys to strings` };
   }
 
   const sanitized = {};
   for (const [lang, code] of Object.entries(raw)) {
-    if (!ALLOWED_STARTER_LANGUAGES.includes(lang)) {
-      continue;
+    if (!ALLOWED_CODE_LANGUAGES.includes(lang)) {
+      return {
+        error: `Unsupported language key "${lang}" in ${fieldName}. Supported languages: ${ALLOWED_CODE_LANGUAGES.join(', ')}`
+      };
     }
     if (typeof code !== 'string') {
-      return { error: `starter_code.${lang} must be a string` };
+      return { error: `${fieldName}.${lang} must be a string` };
     }
     if (code.trim().length > 0) {
       sanitized[lang] = code.replace(/\r\n/g, '\n');
@@ -115,7 +116,7 @@ const insertTestCasesForProblem = async (problemId, testCases) => {
 
 exports.createProblem = async (req, res, next) => {
   try {
-    const { title, description, difficulty, starter_code, constraints, examples, test_cases } = req.body;
+    const { title, description, difficulty, starter_code, driver_code, constraints, examples, test_cases } = req.body;
     const trimmedTitle = typeof title === 'string' ? title.trim() : '';
     const trimmedDescription = typeof description === 'string' ? description.trim() : '';
 
@@ -127,9 +128,14 @@ exports.createProblem = async (req, res, next) => {
       return res.status(400).json({ error: 'Difficulty must be EASY, MEDIUM, or HARD' });
     }
 
-    const parsedStarter = parseStarterCode(starter_code);
+    const parsedStarter = parseCodeMap(starter_code, 'starter_code');
     if (parsedStarter.error) {
       return res.status(400).json({ error: parsedStarter.error });
+    }
+
+    const parsedDriver = parseCodeMap(driver_code, 'driver_code');
+    if (parsedDriver.error) {
+      return res.status(400).json({ error: parsedDriver.error });
     }
 
     const parsedConstraints = parseConstraints(constraints);
@@ -158,6 +164,11 @@ exports.createProblem = async (req, res, next) => {
       cols.push('starter_code');
       vals.push(`$${params.length}::jsonb`);
     }
+    if (parsedDriver.value !== undefined) {
+      params.push(JSON.stringify(parsedDriver.value));
+      cols.push('driver_code');
+      vals.push(`$${params.length}::jsonb`);
+    }
     if (parsedConstraints.value !== undefined) {
       params.push(parsedConstraints.value);
       cols.push('constraints');
@@ -169,8 +180,12 @@ exports.createProblem = async (req, res, next) => {
       vals.push(`$${params.length}::jsonb`);
     }
 
+    const returningCols = parsedDriver.value !== undefined
+      ? 'id, title, description, difficulty, created_by, created_at, starter_code, driver_code, constraints, examples'
+      : 'id, title, description, difficulty, created_by, created_at, starter_code, constraints, examples';
+
     const result = await db.query(
-      `INSERT INTO problems (${cols.join(', ')}) VALUES (${vals.join(', ')}) RETURNING id, title, description, difficulty, created_by, created_at, starter_code, constraints, examples`,
+      `INSERT INTO problems (${cols.join(', ')}) VALUES (${vals.join(', ')}) RETURNING ${returningCols}`,
       params
     );
 
@@ -220,7 +235,7 @@ exports.getProblem = async (req, res, next) => {
   try {
     const { id } = req.params;
     const result = await db.query(
-      'SELECT id, title, description, difficulty, created_by, created_at, starter_code, constraints, examples FROM problems WHERE id = $1',
+      'SELECT id, title, description, difficulty, created_by, created_at, starter_code, driver_code, constraints, examples FROM problems WHERE id = $1',
       [id]
     );
 
@@ -230,6 +245,11 @@ exports.getProblem = async (req, res, next) => {
 
     const problem = { ...result.rows[0] };
     const isOwner = Boolean(problem.created_by && problem.created_by === req.user.userId);
+
+    // Strictly strip hidden driver_code for non-owners / candidates
+    if (!isOwner) {
+      delete problem.driver_code;
+    }
 
     try {
       const tcRes = isOwner
@@ -257,7 +277,7 @@ exports.getProblem = async (req, res, next) => {
 exports.updateProblem = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { title, description, difficulty, starter_code, constraints, examples, test_cases } = req.body;
+    const { title, description, difficulty, starter_code, driver_code, constraints, examples, test_cases } = req.body;
     const trimmedTitle = typeof title === 'string' ? title.trim() : '';
     const trimmedDescription = typeof description === 'string' ? description.trim() : '';
 
@@ -269,9 +289,14 @@ exports.updateProblem = async (req, res, next) => {
       return res.status(400).json({ error: 'Difficulty must be EASY, MEDIUM, or HARD' });
     }
 
-    const parsedStarter = parseStarterCode(starter_code);
+    const parsedStarter = parseCodeMap(starter_code, 'starter_code');
     if (parsedStarter.error) {
       return res.status(400).json({ error: parsedStarter.error });
+    }
+
+    const parsedDriver = parseCodeMap(driver_code, 'driver_code');
+    if (parsedDriver.error) {
+      return res.status(400).json({ error: parsedDriver.error });
     }
 
     const parsedConstraints = parseConstraints(constraints);
@@ -308,6 +333,10 @@ exports.updateProblem = async (req, res, next) => {
       params.push(JSON.stringify(parsedStarter.value));
       setClauses.push(`starter_code = $${params.length}::jsonb`);
     }
+    if (parsedDriver.value !== undefined) {
+      params.push(JSON.stringify(parsedDriver.value));
+      setClauses.push(`driver_code = $${params.length}::jsonb`);
+    }
     if (parsedConstraints.value !== undefined) {
       params.push(parsedConstraints.value);
       setClauses.push(`constraints = $${params.length}`);
@@ -320,8 +349,12 @@ exports.updateProblem = async (req, res, next) => {
     params.push(id);
     const idPlaceholder = `$${params.length}`;
 
+    const returningCols = parsedDriver.value !== undefined
+      ? 'id, title, description, difficulty, created_by, created_at, starter_code, driver_code, constraints, examples'
+      : 'id, title, description, difficulty, created_by, created_at, starter_code, constraints, examples';
+
     const result = await db.query(
-      `UPDATE problems SET ${setClauses.join(', ')} WHERE id = ${idPlaceholder} RETURNING id, title, description, difficulty, created_by, created_at, starter_code, constraints, examples`,
+      `UPDATE problems SET ${setClauses.join(', ')} WHERE id = ${idPlaceholder} RETURNING ${returningCols}`,
       params
     );
 

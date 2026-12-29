@@ -1,8 +1,7 @@
 const Y = require('yjs');
 const crypto = require('crypto');
 const config = require('./config');
-
-const ALLOWED_EDITOR_LANGUAGES = ['javascript', 'python', 'cpp', 'java', 'c'];
+const { LANGUAGE_IDS: ALLOWED_EDITOR_LANGUAGES } = require('./config/languages');
 
 const getLanguageRedisKey = (interviewId, problemId) =>
   `interview:${interviewId}:problem:${problemId}:language`;

@@ -1,16 +1,8 @@
 const config = require('../config');
-
-// Language ID mapping for Judge0 (Common CE defaults)
-const LANGUAGE_MAP = {
-  javascript: 63,
-  python: 71,
-  java: 62,
-  cpp: 54,
-  c: 50,
-};
+const { JUDGE0_LANGUAGE_MAP, normalizeLanguageId } = require('../config/languages');
 
 function getLanguageId(appLanguage) {
-  const id = LANGUAGE_MAP[appLanguage.toLowerCase()];
+  const id = JUDGE0_LANGUAGE_MAP[normalizeLanguageId(appLanguage)];
   if (!id) throw new Error(`Unsupported language: ${appLanguage}`);
   return id;
 }

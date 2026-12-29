@@ -2,22 +2,28 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { problemApi } from '../api/problemApi';
+import { MarkdownRenderer } from '../components/MarkdownRenderer';
+import { SUPPORTED_LANGUAGES, getDefaultStub } from '../config/languages';
 
-const STARTER_LANGUAGES = [
-  { id: 'javascript', label: 'JavaScript' },
-  { id: 'python', label: 'Python' },
-  { id: 'cpp', label: 'C++' },
-  { id: 'java', label: 'Java' }
-];
+const CODE_LANGUAGES = SUPPORTED_LANGUAGES;
 
 const DIFFICULTY_FILTERS = ['ALL', 'EASY', 'MEDIUM', 'HARD'];
 
-const EMPTY_STARTER = {
-  javascript: '',
-  python: '',
-  cpp: '',
-  java: ''
-};
+const EMPTY_CODE_MAP = SUPPORTED_LANGUAGES.reduce((acc, lang) => {
+  acc[lang.id] = '';
+  return acc;
+}, {});
+
+const HAS_STDIN_OR_MAIN = /(?:readFileSync|process\.stdin|readline|\binput\s*\(|sys\.stdin|\bScanner\b|BufferedReader|\bstd::cin\b|\bcin\s*>>|\bscanf\s*\(|\bint\s+main\s*\(|\bpublic\s+static\s+void\s+main\b)/i;
+const LOOKS_LIKE_FUNCTION_STUB = /(?:\bfunction\b|=>|\bdef\s+|\bclass\s+\w+)/;
+
+const getMissingDriverLanguages = (starterMap, driverMap) =>
+  CODE_LANGUAGES.filter((lang) => {
+    const starter = (starterMap[lang.id] || '').trim();
+    const driver = (driverMap[lang.id] || '').trim();
+    if (!starter || driver) return false;
+    return LOOKS_LIKE_FUNCTION_STUB.test(starter) && !HAS_STDIN_OR_MAIN.test(starter);
+  }).map((l) => l.label);
 
 const createEmptyTestCase = () => ({
   key: `tc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -44,97 +50,6 @@ const secondaryCompactButtonStyle = {
   cursor: 'pointer'
 };
 
-const renderInlineMarkdown = (text) => {
-  const tokens = String(text || '').split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return tokens.map((tok, i) => {
-    if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
-      return <strong key={i}>{tok.slice(2, -2)}</strong>;
-    }
-    if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
-      return (
-        <code
-          key={i}
-          style={{
-            backgroundColor: 'rgba(255,255,255,0.08)',
-            padding: '0.08rem 0.32rem',
-            borderRadius: '4px',
-            fontFamily: 'monospace',
-            fontSize: '0.84em'
-          }}
-        >
-          {tok.slice(1, -1)}
-        </code>
-      );
-    }
-    return <React.Fragment key={i}>{tok}</React.Fragment>;
-  });
-};
-
-const MarkdownPreview = ({ content }) => {
-  if (!content || !content.trim()) {
-    return (
-      <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontStyle: 'italic' }}>
-        Nothing to preview yet.
-      </div>
-    );
-  }
-
-  const blocks = content.replace(/\r\n/g, '\n').split(/```/);
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', fontSize: '0.88rem', lineHeight: 1.55 }}>
-      {blocks.map((block, bIdx) => {
-        if (bIdx % 2 === 1) {
-          const codeBody = block.replace(/^[a-zA-Z0-9_+-]*\n/, '');
-          return (
-            <pre
-              key={bIdx}
-              style={{
-                margin: 0,
-                padding: '0.6rem 0.75rem',
-                borderRadius: '6px',
-                backgroundColor: 'rgba(0, 0, 0, 0.45)',
-                border: '1px solid var(--border-color)',
-                fontFamily: 'monospace',
-                fontSize: '0.82rem',
-                overflowX: 'auto'
-              }}
-            >
-              <code>{codeBody}</code>
-            </pre>
-          );
-        }
-
-        const lines = block.split('\n');
-        return (
-          <div key={bIdx} style={{ display: 'flex', flexDirection: 'column', gap: '0.28rem' }}>
-            {lines.map((line, lIdx) => {
-              const trimmed = line.trim();
-              if (!trimmed) return <div key={lIdx} style={{ height: '0.2rem' }} />;
-              if (trimmed.startsWith('### ')) {
-                return <h4 key={lIdx} style={{ margin: '0.2rem 0 0', fontSize: '0.96rem' }}>{renderInlineMarkdown(trimmed.slice(4))}</h4>;
-              }
-              if (trimmed.startsWith('## ')) {
-                return <h3 key={lIdx} style={{ margin: '0.25rem 0 0', fontSize: '1.05rem' }}>{renderInlineMarkdown(trimmed.slice(3))}</h3>;
-              }
-              if (trimmed.startsWith('# ')) {
-                return <h2 key={lIdx} style={{ margin: '0.3rem 0 0', fontSize: '1.18rem' }}>{renderInlineMarkdown(trimmed.slice(2))}</h2>;
-              }
-              if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-                return (
-                  <div key={lIdx} style={{ paddingLeft: '1rem', color: 'var(--text-main)' }}>
-                    &bull; {renderInlineMarkdown(trimmed.slice(2))}
-                  </div>
-                );
-              }
-              return <div key={lIdx} style={{ color: 'var(--text-main)' }}>{renderInlineMarkdown(line)}</div>;
-            })}
-          </div>
-        );
-      })}
-    </div>
-  );
-};
-
 export const ProblemBank = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -155,7 +70,10 @@ export const ProblemBank = () => {
   const [constraints, setConstraints] = useState('');
   const [starterExpanded, setStarterExpanded] = useState(true);
   const [activeStarterLang, setActiveStarterLang] = useState('javascript');
-  const [starterCodeMap, setStarterCodeMap] = useState(EMPTY_STARTER);
+  const [starterCodeMap, setStarterCodeMap] = useState(EMPTY_CODE_MAP);
+  const [driverExpanded, setDriverExpanded] = useState(false);
+  const [activeDriverLang, setActiveDriverLang] = useState('javascript');
+  const [driverCodeMap, setDriverCodeMap] = useState(EMPTY_CODE_MAP);
   const [testCases, setTestCases] = useState([]);
   const [loadingEditDetails, setLoadingEditDetails] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -198,9 +116,12 @@ export const ProblemBank = () => {
     setDescription('');
     setDescriptionTab('write');
     setConstraints('');
-    setStarterCodeMap({ ...EMPTY_STARTER });
+    setStarterCodeMap({ ...EMPTY_CODE_MAP });
     setStarterExpanded(true);
     setActiveStarterLang('javascript');
+    setDriverCodeMap({ ...EMPTY_CODE_MAP });
+    setDriverExpanded(false);
+    setActiveDriverLang('javascript');
     setTestCases([createEmptyTestCase()]);
     setModalError(null);
     setShowModal(true);
@@ -208,9 +129,6 @@ export const ProblemBank = () => {
 
   const openEditModal = async (problem) => {
     const existingStarter = problem.starter_code || {};
-    const hasExistingStarter = STARTER_LANGUAGES.some(
-      (l) => typeof existingStarter[l.id] === 'string' && existingStarter[l.id].trim().length > 0
-    );
 
     setEditingProblem(problem);
     setTitle(problem.title || '');
@@ -222,10 +140,14 @@ export const ProblemBank = () => {
       javascript: existingStarter.javascript || '',
       python: existingStarter.python || '',
       cpp: existingStarter.cpp || '',
-      java: existingStarter.java || ''
+      java: existingStarter.java || '',
+      c: existingStarter.c || ''
     });
-    setStarterExpanded(hasExistingStarter || true);
+    setStarterExpanded(true);
     setActiveStarterLang('javascript');
+    setDriverCodeMap({ ...EMPTY_CODE_MAP });
+    setDriverExpanded(false);
+    setActiveDriverLang('javascript');
     setTestCases([]);
     setModalError(null);
     setShowModal(true);
@@ -244,6 +166,20 @@ export const ProblemBank = () => {
       );
       if (detail?.problem?.constraints !== undefined) {
         setConstraints(detail.problem.constraints || '');
+      }
+      if (detail?.problem?.driver_code && typeof detail.problem.driver_code === 'object') {
+        const dc = detail.problem.driver_code;
+        setDriverCodeMap({
+          javascript: dc.javascript || '',
+          python: dc.python || '',
+          cpp: dc.cpp || '',
+          java: dc.java || '',
+          c: dc.c || ''
+        });
+        const hasDriver = CODE_LANGUAGES.some(
+          (l) => typeof dc[l.id] === 'string' && dc[l.id].trim().length > 0
+        );
+        if (hasDriver) setDriverExpanded(true);
       }
     } catch (err) {
       setModalError(err.message || 'Could not load existing test cases.');
@@ -303,10 +239,18 @@ export const ProblemBank = () => {
     setModalError(null);
 
     const sanitizedStarter = {};
-    for (const lang of STARTER_LANGUAGES) {
+    for (const lang of CODE_LANGUAGES) {
       const code = starterCodeMap[lang.id];
       if (typeof code === 'string' && code.trim().length > 0) {
         sanitizedStarter[lang.id] = code.replace(/\r\n/g, '\n');
+      }
+    }
+
+    const sanitizedDriver = {};
+    for (const lang of CODE_LANGUAGES) {
+      const code = driverCodeMap[lang.id];
+      if (typeof code === 'string' && code.trim().length > 0) {
+        sanitizedDriver[lang.id] = code.replace(/\r\n/g, '\n');
       }
     }
 
@@ -319,6 +263,10 @@ export const ProblemBank = () => {
 
     if (editingProblem || Object.keys(sanitizedStarter).length > 0) {
       payload.starter_code = sanitizedStarter;
+    }
+
+    if (editingProblem || Object.keys(sanitizedDriver).length > 0) {
+      payload.driver_code = sanitizedDriver;
     }
 
     if (editingProblem || sanitizedTestCases.length > 0) {
@@ -762,7 +710,7 @@ export const ProblemBank = () => {
                         backgroundColor: 'rgba(0, 0, 0, 0.28)'
                       }}
                     >
-                      <MarkdownPreview content={description} />
+                      <MarkdownRenderer content={description} emptyText="Nothing to preview yet." />
                     </div>
                   )}
                 </div>
@@ -818,7 +766,7 @@ export const ProblemBank = () => {
                   {starterExpanded && (
                     <div style={{ padding: '0 0.9rem 0.9rem', borderTop: '1px solid var(--border-color)' }}>
                       <div style={{ display: 'flex', gap: '0.4rem', margin: '0.6rem 0', flexWrap: 'wrap' }}>
-                        {STARTER_LANGUAGES.map((lang) => {
+                        {CODE_LANGUAGES.map((lang) => {
                           const isSelected = activeStarterLang === lang.id;
                           const hasContent = (starterCodeMap[lang.id] || '').trim().length > 0;
                           return (
@@ -862,6 +810,126 @@ export const ProblemBank = () => {
                           backgroundColor: 'rgba(0, 0, 0, 0.35)',
                           color: 'var(--text-main)',
                           border: '1px solid var(--border-color)',
+                          borderRadius: '6px',
+                          padding: '0.65rem',
+                          fontFamily: 'monospace',
+                          fontSize: '0.84rem',
+                          lineHeight: 1.45,
+                          resize: 'vertical'
+                        }}
+                      />
+                      {!(starterCodeMap[activeStarterLang] || '').trim() && (
+                        <div style={{ marginTop: '0.4rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                          No starter template set for {activeStarterLang} — candidates switching to {activeStarterLang} will receive a minimal comment stub (<code>{getDefaultStub(activeStarterLang).trim()}</code>), never another language&apos;s code.
+                        </div>
+                      )}
+                      {(() => {
+                        const missingDrivers = getMissingDriverLanguages(starterCodeMap, driverCodeMap);
+                        if (missingDrivers.length === 0) return null;
+                        return (
+                          <div
+                            style={{
+                              marginTop: '0.55rem',
+                              padding: '0.5rem 0.7rem',
+                              borderRadius: '6px',
+                              border: '1px solid rgba(245, 158, 11, 0.4)',
+                              backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                              color: '#fcd34d',
+                              fontSize: '0.76rem',
+                              lineHeight: 1.45
+                            }}
+                          >
+                            <strong>Note:</strong> {missingDrivers.join(', ')} {missingDrivers.length === 1 ? 'defines' : 'define'} a function/class starter stub without a matching <strong>Hidden Driver Code</strong> harness. Without a driver, code runs directly against <code>stdin</code>/<code>stdout</code> (no auto-wrapper is injected), so candidates will need to read stdin and print output unless you add a hidden driver below.
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+                </div>
+
+                {/* Collapsible Hidden Driver Code (Judge0 Harness — Optional) */}
+                <div
+                  style={{
+                    border: '1px solid rgba(245, 158, 11, 0.28)',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'rgba(15, 17, 26, 0.5)',
+                    marginBottom: '1.15rem',
+                    overflow: 'hidden'
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setDriverExpanded((prev) => !prev)}
+                    style={{
+                      width: '100%',
+                      padding: '0.65rem 0.9rem',
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#fcd34d',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      cursor: 'pointer',
+                      fontSize: '0.86rem',
+                      fontWeight: 500
+                    }}
+                  >
+                    <span>Hidden Driver Code (Judge0 Harness — Optional)</span>
+                    <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                      {driverExpanded ? '▾ Hide' : '▸ Configure'}
+                    </span>
+                  </button>
+
+                  {driverExpanded && (
+                    <div style={{ padding: '0 0.9rem 0.9rem', borderTop: '1px solid rgba(245, 158, 11, 0.2)' }}>
+                      <p style={{ margin: '0.6rem 0', fontSize: '0.77rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                        Never shown to candidates. Include <code style={{ color: '#fcd34d' }}>{'{{USER_CODE}}'}</code> where candidate code should be injected (recommended so C++/Java headers and <code style={{ color: '#fcd34d' }}>main()</code> wrap cleanly). If omitted, driver code is appended below the candidate&apos;s code. Standalone scripts reading stdin or defining <code style={{ color: '#fcd34d' }}>main()</code> bypass driver wrapping automatically.
+                      </p>
+                      <div style={{ display: 'flex', gap: '0.4rem', margin: '0.5rem 0 0.6rem', flexWrap: 'wrap' }}>
+                        {CODE_LANGUAGES.map((lang) => {
+                          const isSelected = activeDriverLang === lang.id;
+                          const hasContent = (driverCodeMap[lang.id] || '').trim().length > 0;
+                          return (
+                            <button
+                              key={lang.id}
+                              type="button"
+                              onClick={() => setActiveDriverLang(lang.id)}
+                              style={{
+                                width: 'auto',
+                                flex: '0 0 auto',
+                                padding: '0.28rem 0.65rem',
+                                fontSize: '0.78rem',
+                                borderRadius: '4px',
+                                border: '1px solid',
+                                borderColor: isSelected ? '#f59e0b' : 'var(--border-color)',
+                                backgroundColor: isSelected ? 'rgba(245, 158, 11, 0.18)' : 'rgba(255, 255, 255, 0.04)',
+                                color: isSelected ? '#fcd34d' : 'var(--text-muted)',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {lang.label}{hasContent ? ' •' : ''}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <textarea
+                        rows={6}
+                        value={driverCodeMap[activeDriverLang] || ''}
+                        onChange={(e) =>
+                          setDriverCodeMap((prev) => ({
+                            ...prev,
+                            [activeDriverLang]: e.target.value
+                          }))
+                        }
+                        disabled={saving}
+                        placeholder={`Optional hidden ${activeDriverLang} driver harness using {{USER_CODE}}...`}
+                        style={{
+                          width: '100%',
+                          boxSizing: 'border-box',
+                          backgroundColor: 'rgba(0, 0, 0, 0.35)',
+                          color: 'var(--text-main)',
+                          border: '1px solid rgba(245, 158, 11, 0.25)',
                           borderRadius: '6px',
                           padding: '0.65rem',
                           fontFamily: 'monospace',
