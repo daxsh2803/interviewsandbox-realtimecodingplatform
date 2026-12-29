@@ -8,6 +8,15 @@ import { useAuth } from '../context/AuthContext';
 import { CodePlayback } from '../components/CodePlayback';
 import { formatDurationHuman, formatIntegrityEventDescription } from '../components/IntegrityDrawer';
 import { WhiteboardCanvas } from '../components/WhiteboardCanvas';
+import { AiRubricDraftPanel } from '../components/AiRubricDraftPanel';
+
+const AI_REC_TO_DB = {
+  'Strong Hire': 'STRONG_HIRE',
+  Hire: 'HIRE',
+  'Lean Hire': 'LEAN_HIRE',
+  'No Hire': 'NO_HIRE',
+  'Insufficient Evidence': 'UNDECIDED',
+};
 
 const CRITERIA = [
   { key: 'problem_solving', label: 'Problem Solving' },
@@ -613,6 +622,33 @@ export const InterviewReport = () => {
             </div>
           </div>
         </div>
+
+        {/* AI Rubric Draft Panel (Interviewer-only, advisory) */}
+        <AiRubricDraftPanel
+          interviewId={id}
+          onApplyDraft={(draft) => {
+            const byKey = new Map((draft.criteria || []).map((c) => [c.key, c.score]));
+            const notesSections = [draft.executive_summary || ''];
+            if (draft.strengths?.length) {
+              notesSections.push(`\nStrengths:\n${draft.strengths.map((s) => `- ${s}`).join('\n')}`);
+            }
+            if (draft.concerns?.length) {
+              notesSections.push(`\nConcerns:\n${draft.concerns.map((c) => `- ${c}`).join('\n')}`);
+            }
+            if (draft.follow_up_questions?.length) {
+              notesSections.push(`\nFollow-up Questions:\n${draft.follow_up_questions.map((q) => `- ${q}`).join('\n')}`);
+            }
+            setEvalForm((prev) => ({
+              ...prev,
+              problem_solving: byKey.has('problem_solving') ? byKey.get('problem_solving') : prev.problem_solving,
+              code_quality: byKey.has('code_quality') ? byKey.get('code_quality') : prev.code_quality,
+              edge_cases: byKey.has('edge_cases') ? byKey.get('edge_cases') : prev.edge_cases,
+              communication: byKey.has('communication') ? byKey.get('communication') : prev.communication,
+              recommendation: AI_REC_TO_DB[draft.overall_recommendation] || prev.recommendation,
+              summary_notes: notesSections.join('\n').trim(),
+            }));
+          }}
+        />
 
         {/* Structured Evaluation Scorecard & Private Notes */}
         <div className="report-card" style={cardStyle}>

@@ -257,11 +257,18 @@ const submissionRateLimiter = createExecutionRateLimiter({
   getMax: () => config.executionRateLimit.submitMax,
 });
 
+const aiDraftRateLimiter = createExecutionRateLimiter({
+  keyPrefix: 'ratelimit:ai-draft:',
+  getWindowMs: () => config.aiDraftRateLimit.windowMs,
+  getMax: () => config.aiDraftRateLimit.max,
+});
+
 module.exports = {
   createAuthRateLimiter,
   authRateLimiter,
   createExecutionRateLimiter,
   executionRateLimiter,
   submissionRateLimiter,
+  aiDraftRateLimiter,
   fallbackRateLimitCache
 };

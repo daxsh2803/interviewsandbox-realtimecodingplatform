@@ -129,6 +129,18 @@ export const interviewApi = {
     });
   },
 
+  // Interviewer-only AI Rubric Draft APIs
+  getAiDraft: async (id) => {
+    return apiClient(`/interviews/${id}/ai-draft`);
+  },
+
+  generateAiDraft: async (id) => {
+    return apiClient(`/interviews/${id}/ai-draft`, {
+      method: 'POST',
+      timeoutMs: 35000
+    });
+  },
+
   // Test Case Management APIs (INTERVIEWER only)
   getTestCases: async (interviewId, problemId) => {
     return apiClient(`/interviews/${interviewId}/problems/${problemId}/test-cases`);

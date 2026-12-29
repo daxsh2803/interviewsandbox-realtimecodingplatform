@@ -163,6 +163,18 @@ module.exports = {
     max:
       parseInt(process.env.YJS_UPDATE_RATE_LIMIT_MAX, 10) || 60,
   },
+
+  aiDraftRateLimit: {
+    windowMs: parseIntWithDefault(process.env.AI_DRAFT_RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000),
+    max: parseIntWithDefault(process.env.AI_DRAFT_RATE_LIMIT_MAX, 5),
+  },
+
+  groq: {
+    apiKey: (process.env.GROQ_API_KEY || '').trim(),
+    model: (process.env.GROQ_MODEL || 'openai/gpt-oss-20b').trim(),
+    baseUrl: (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').trim().replace(/\/+$/, ''),
+    reasoningEffort: (process.env.GROQ_REASONING_EFFORT || 'low').trim(),
+  },
 };
 
 if (module.exports.nodeEnv === 'production') {

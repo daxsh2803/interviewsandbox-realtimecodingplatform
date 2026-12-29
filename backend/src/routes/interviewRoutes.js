@@ -31,7 +31,7 @@ router.put('/:id/problems/:problemId/language', requireParticipant, interviewCon
 const executionController = require('../controllers/executionController');
 const submissionController = require('../controllers/submissionController');
 const testCaseController = require('../controllers/testCaseController');
-const { executionRateLimiter, submissionRateLimiter } = require('../middleware/rateLimiter');
+const { executionRateLimiter, submissionRateLimiter, aiDraftRateLimiter } = require('../middleware/rateLimiter');
 
 router.post('/:id/execute', requireParticipant, executionRateLimiter, executionController.executeCode);
 
@@ -63,5 +63,10 @@ router.get('/:id/evaluation', interviewerOnly, reportController.getEvaluation);
 router.put('/:id/evaluation', interviewerOnly, reportController.upsertEvaluation);
 router.get('/:id/notes', interviewerOnly, reportController.getNotes);
 router.put('/:id/notes', interviewerOnly, reportController.upsertNotes);
+
+// Interviewer-only AI Rubric Draft APIs (Groq)
+const aiDraftController = require('../controllers/aiDraftController');
+router.get('/:id/ai-draft', interviewerOnly, aiDraftController.getAiDraft);
+router.post('/:id/ai-draft', interviewerOnly, aiDraftRateLimiter, aiDraftController.generateAiDraft);
 
 module.exports = router;
