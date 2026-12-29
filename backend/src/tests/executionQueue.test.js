@@ -146,4 +146,22 @@ describe('Execution Queue & Health Telemetry', () => {
       })
     );
   });
+
+  it('should return 200 alive on GET /api/live with zero DB calls', async () => {
+    const res = await request(app).get('/api/live');
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('alive');
+    expect(res.body.timestamp).toBeDefined();
+    expect(db.query).not.toHaveBeenCalled();
+  });
+
+  it('should return 503 degraded on GET /api/health when PostgreSQL fails', async () => {
+    db.query.mockRejectedValueOnce(new Error('connection terminated'));
+
+    const res = await request(app).get('/api/health');
+    expect(res.status).toBe(503);
+    expect(res.body.status).toBe('degraded');
+    expect(res.body.postgres).toMatch(/error: connection terminated/i);
+    expect(res.body.metrics?.execution).toBeDefined();
+  });
 });

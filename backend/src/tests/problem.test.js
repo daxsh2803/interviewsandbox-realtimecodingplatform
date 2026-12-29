@@ -117,6 +117,56 @@ describe('Problem Endpoints', () => {
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(/starter_code/i);
     });
+
+    it('should reject invalid test_cases with missing input or expected_output', async () => {
+      const res = await authHeader(request(app).post('/api/problems'))
+        .send({
+          title: 'Bad TC',
+          description: 'desc',
+          difficulty: 'EASY',
+          test_cases: [{ input: '   ', expected_output: '1', is_hidden: false }]
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/test_cases/i);
+    });
+
+    it('should create a problem with constraints and test_cases', async () => {
+      db.query
+        .mockResolvedValueOnce({
+          rows: [{
+            id: 'prob-tc-1',
+            title: 'Sum Two',
+            description: 'Add two numbers',
+            difficulty: 'EASY',
+            created_by: '1',
+            constraints: '1 <= a, b <= 100'
+          }]
+        })
+        .mockResolvedValueOnce({
+          rows: [{ id: 'tc-1', input: '1 2', expected_output: '3', is_hidden: false }]
+        })
+        .mockResolvedValueOnce({
+          rows: [{ id: 'tc-2', input: '10 20', expected_output: '30', is_hidden: true }]
+        });
+
+      const res = await authHeader(request(app).post('/api/problems'))
+        .send({
+          title: 'Sum Two',
+          description: 'Add two numbers',
+          difficulty: 'EASY',
+          constraints: '1 <= a, b <= 100',
+          test_cases: [
+            { input: '1 2', expected_output: '3', is_hidden: false },
+            { input: '10 20', expected_output: '30', is_hidden: true }
+          ]
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.problem.constraints).toBe('1 <= a, b <= 100');
+      expect(res.body.problem.test_cases).toHaveLength(2);
+      expect(res.body.problem.driver_code).toBeUndefined();
+    });
   });
 
   describe('GET /api/problems', () => {
@@ -169,6 +219,48 @@ describe('Problem Endpoints', () => {
       const res = await authHeader(request(app).get('/api/problems/999'));
 
       expect(res.status).toBe(404);
+    });
+
+    it('should redact hidden test cases when caller is not the problem owner', async () => {
+      db.query
+        .mockResolvedValueOnce({
+          rows: [{ id: 'prob-other', created_by: 'other-user', title: 'Secret' }]
+        })
+        .mockResolvedValueOnce({
+          rows: [{ id: 'tc-pub', input: '1 2', expected_output: '3', is_hidden: false }]
+        });
+
+      const res = await authHeader(request(app).get('/api/problems/prob-other'));
+
+      expect(res.status).toBe(200);
+      expect(res.body.problem.driver_code).toBeUndefined();
+      expect(db.query).toHaveBeenLastCalledWith(
+        expect.stringContaining('is_hidden = false'),
+        ['prob-other']
+      );
+      expect(res.body.problem.test_cases).toHaveLength(1);
+    });
+
+    it('should return both public and hidden test cases for the problem owner', async () => {
+      db.query
+        .mockResolvedValueOnce({
+          rows: [{ id: 'prob-owned', created_by: '1', title: 'Owned' }]
+        })
+        .mockResolvedValueOnce({
+          rows: [
+            { id: 'tc-pub', input: '1 2', expected_output: '3', is_hidden: false },
+            { id: 'tc-hid', input: '9 9', expected_output: '18', is_hidden: true }
+          ]
+        });
+
+      const res = await authHeader(request(app).get('/api/problems/prob-owned'));
+
+      expect(res.status).toBe(200);
+      expect(res.body.problem.test_cases).toHaveLength(2);
+      expect(db.query).toHaveBeenLastCalledWith(
+        expect.not.stringContaining('is_hidden = false'),
+        ['prob-owned']
+      );
     });
   });
 

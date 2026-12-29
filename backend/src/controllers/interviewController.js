@@ -55,9 +55,22 @@ exports.getInterviews = async (req, res, next) => {
     const offset = (page - 1) * limit;
 
     const result = await db.query(`
-      SELECT i.*, p.role
+      SELECT
+        i.*,
+        p.role,
+        CASE WHEN p.role = 'INTERVIEWER' THEN e.recommendation ELSE NULL END AS recommendation,
+        COALESCE((
+          SELECT json_agg(
+            json_build_object('id', u.id, 'name', u.name, 'email', u.email)
+            ORDER BY u.email ASC
+          )
+          FROM interview_participants cp
+          JOIN users u ON cp.user_id = u.id
+          WHERE cp.interview_id = i.id AND cp.role = 'CANDIDATE'
+        ), '[]'::json) AS candidates
       FROM interviews i
       JOIN interview_participants p ON i.id = p.interview_id
+      LEFT JOIN interview_evaluations e ON e.interview_id = i.id
       WHERE p.user_id = $1
       ORDER BY i.created_at DESC
       LIMIT $2 OFFSET $3

@@ -19,6 +19,13 @@ const EMPTY_STARTER = {
   java: ''
 };
 
+const createEmptyTestCase = () => ({
+  key: `tc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+  input: '',
+  expected_output: '',
+  is_hidden: false
+});
+
 const compactButtonStyle = {
   width: 'auto',
   flex: '0 0 auto',
@@ -37,6 +44,97 @@ const secondaryCompactButtonStyle = {
   cursor: 'pointer'
 };
 
+const renderInlineMarkdown = (text) => {
+  const tokens = String(text || '').split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return tokens.map((tok, i) => {
+    if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+      return <strong key={i}>{tok.slice(2, -2)}</strong>;
+    }
+    if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
+      return (
+        <code
+          key={i}
+          style={{
+            backgroundColor: 'rgba(255,255,255,0.08)',
+            padding: '0.08rem 0.32rem',
+            borderRadius: '4px',
+            fontFamily: 'monospace',
+            fontSize: '0.84em'
+          }}
+        >
+          {tok.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={i}>{tok}</React.Fragment>;
+  });
+};
+
+const MarkdownPreview = ({ content }) => {
+  if (!content || !content.trim()) {
+    return (
+      <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontStyle: 'italic' }}>
+        Nothing to preview yet.
+      </div>
+    );
+  }
+
+  const blocks = content.replace(/\r\n/g, '\n').split(/```/);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', fontSize: '0.88rem', lineHeight: 1.55 }}>
+      {blocks.map((block, bIdx) => {
+        if (bIdx % 2 === 1) {
+          const codeBody = block.replace(/^[a-zA-Z0-9_+-]*\n/, '');
+          return (
+            <pre
+              key={bIdx}
+              style={{
+                margin: 0,
+                padding: '0.6rem 0.75rem',
+                borderRadius: '6px',
+                backgroundColor: 'rgba(0, 0, 0, 0.45)',
+                border: '1px solid var(--border-color)',
+                fontFamily: 'monospace',
+                fontSize: '0.82rem',
+                overflowX: 'auto'
+              }}
+            >
+              <code>{codeBody}</code>
+            </pre>
+          );
+        }
+
+        const lines = block.split('\n');
+        return (
+          <div key={bIdx} style={{ display: 'flex', flexDirection: 'column', gap: '0.28rem' }}>
+            {lines.map((line, lIdx) => {
+              const trimmed = line.trim();
+              if (!trimmed) return <div key={lIdx} style={{ height: '0.2rem' }} />;
+              if (trimmed.startsWith('### ')) {
+                return <h4 key={lIdx} style={{ margin: '0.2rem 0 0', fontSize: '0.96rem' }}>{renderInlineMarkdown(trimmed.slice(4))}</h4>;
+              }
+              if (trimmed.startsWith('## ')) {
+                return <h3 key={lIdx} style={{ margin: '0.25rem 0 0', fontSize: '1.05rem' }}>{renderInlineMarkdown(trimmed.slice(3))}</h3>;
+              }
+              if (trimmed.startsWith('# ')) {
+                return <h2 key={lIdx} style={{ margin: '0.3rem 0 0', fontSize: '1.18rem' }}>{renderInlineMarkdown(trimmed.slice(2))}</h2>;
+              }
+              if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+                return (
+                  <div key={lIdx} style={{ paddingLeft: '1rem', color: 'var(--text-main)' }}>
+                    &bull; {renderInlineMarkdown(trimmed.slice(2))}
+                  </div>
+                );
+              }
+              return <div key={lIdx} style={{ color: 'var(--text-main)' }}>{renderInlineMarkdown(line)}</div>;
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
 export const ProblemBank = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -53,9 +151,13 @@ export const ProblemBank = () => {
   const [title, setTitle] = useState('');
   const [difficulty, setDifficulty] = useState('EASY');
   const [description, setDescription] = useState('');
-  const [starterExpanded, setStarterExpanded] = useState(false);
+  const [descriptionTab, setDescriptionTab] = useState('write'); // 'write' | 'preview'
+  const [constraints, setConstraints] = useState('');
+  const [starterExpanded, setStarterExpanded] = useState(true);
   const [activeStarterLang, setActiveStarterLang] = useState('javascript');
   const [starterCodeMap, setStarterCodeMap] = useState(EMPTY_STARTER);
+  const [testCases, setTestCases] = useState([]);
+  const [loadingEditDetails, setLoadingEditDetails] = useState(false);
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState(null);
 
@@ -94,14 +196,17 @@ export const ProblemBank = () => {
     setTitle('');
     setDifficulty('EASY');
     setDescription('');
+    setDescriptionTab('write');
+    setConstraints('');
     setStarterCodeMap({ ...EMPTY_STARTER });
-    setStarterExpanded(false);
+    setStarterExpanded(true);
     setActiveStarterLang('javascript');
+    setTestCases([createEmptyTestCase()]);
     setModalError(null);
     setShowModal(true);
   };
 
-  const openEditModal = (problem) => {
+  const openEditModal = async (problem) => {
     const existingStarter = problem.starter_code || {};
     const hasExistingStarter = STARTER_LANGUAGES.some(
       (l) => typeof existingStarter[l.id] === 'string' && existingStarter[l.id].trim().length > 0
@@ -111,16 +216,40 @@ export const ProblemBank = () => {
     setTitle(problem.title || '');
     setDifficulty(problem.difficulty || 'EASY');
     setDescription(problem.description || '');
+    setDescriptionTab('write');
+    setConstraints(problem.constraints || '');
     setStarterCodeMap({
       javascript: existingStarter.javascript || '',
       python: existingStarter.python || '',
       cpp: existingStarter.cpp || '',
       java: existingStarter.java || ''
     });
-    setStarterExpanded(hasExistingStarter);
+    setStarterExpanded(hasExistingStarter || true);
     setActiveStarterLang('javascript');
+    setTestCases([]);
     setModalError(null);
     setShowModal(true);
+
+    setLoadingEditDetails(true);
+    try {
+      const detail = await problemApi.getProblemById(problem.id);
+      const loadedCases = detail?.problem?.test_cases || [];
+      setTestCases(
+        loadedCases.map((tc, idx) => ({
+          key: tc.id || `tc-loaded-${idx}`,
+          input: tc.input || '',
+          expected_output: tc.expected_output || '',
+          is_hidden: Boolean(tc.is_hidden)
+        }))
+      );
+      if (detail?.problem?.constraints !== undefined) {
+        setConstraints(detail.problem.constraints || '');
+      }
+    } catch (err) {
+      setModalError(err.message || 'Could not load existing test cases.');
+    } finally {
+      setLoadingEditDetails(false);
+    }
   };
 
   const closeModal = () => {
@@ -130,11 +259,44 @@ export const ProblemBank = () => {
     setModalError(null);
   };
 
+  const handleAddTestCase = () => {
+    setTestCases((prev) => [...prev, createEmptyTestCase()]);
+  };
+
+  const handleUpdateTestCase = (key, field, value) => {
+    setTestCases((prev) =>
+      prev.map((tc) => (tc.key === key ? { ...tc, [field]: value } : tc))
+    );
+  };
+
+  const handleRemoveTestCase = (key) => {
+    setTestCases((prev) => prev.filter((tc) => tc.key !== key));
+  };
+
   const handleSaveProblem = async (e) => {
     e.preventDefault();
     if (!title.trim() || !description.trim()) {
       setModalError('Title and description are required.');
       return;
+    }
+
+    const sanitizedTestCases = [];
+    for (let i = 0; i < testCases.length; i++) {
+      const tc = testCases[i];
+      const hasInput = tc.input.trim().length > 0;
+      const hasOutput = tc.expected_output.trim().length > 0;
+      if (!hasInput && !hasOutput) {
+        continue; // ignore completely blank trailing rows
+      }
+      if (!hasInput || !hasOutput) {
+        setModalError(`Test case ${i + 1} requires both stdin input and expected output.`);
+        return;
+      }
+      sanitizedTestCases.push({
+        input: tc.input.replace(/\r\n/g, '\n'),
+        expected_output: tc.expected_output.replace(/\r\n/g, '\n'),
+        is_hidden: Boolean(tc.is_hidden)
+      });
     }
 
     setSaving(true);
@@ -151,27 +313,25 @@ export const ProblemBank = () => {
     const payload = {
       title: title.trim(),
       difficulty,
-      description: description.trim()
+      description: description.trim(),
+      constraints: constraints.trim()
     };
 
     if (editingProblem || Object.keys(sanitizedStarter).length > 0) {
       payload.starter_code = sanitizedStarter;
     }
 
+    if (editingProblem || sanitizedTestCases.length > 0) {
+      payload.test_cases = sanitizedTestCases;
+    }
+
     try {
       if (editingProblem) {
-        const res = await problemApi.updateProblem(editingProblem.id, payload);
-        if (res?.problem) {
-          setProblems((prev) =>
-            prev.map((p) => (p.id === editingProblem.id ? res.problem : p))
-          );
-        }
+        await problemApi.updateProblem(editingProblem.id, payload);
       } else {
-        const res = await problemApi.createProblem(payload);
-        if (res?.problem) {
-          setProblems((prev) => [res.problem, ...prev]);
-        }
+        await problemApi.createProblem(payload);
       }
+      await fetchProblems();
       setShowModal(false);
       setEditingProblem(null);
     } catch (err) {
@@ -212,7 +372,7 @@ export const ProblemBank = () => {
           <div>
             <h1 style={{ margin: '0 0 0.35rem 0' }}>Problem Bank</h1>
             <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.92rem' }}>
-              Browse problems or create custom coding challenges for your interviews.
+              Browse problems or create custom coding challenges with starter code and test cases.
             </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
@@ -229,7 +389,7 @@ export const ProblemBank = () => {
               onClick={openCreateModal}
               style={compactButtonStyle}
             >
-              + New Problem
+              + Create Problem
             </button>
           </div>
         </div>
@@ -308,7 +468,7 @@ export const ProblemBank = () => {
                 onClick={openCreateModal}
                 style={{ ...compactButtonStyle, margin: '0 auto' }}
               >
-                + New Problem
+                + Create Problem
               </button>
             )}
           </div>
@@ -480,7 +640,7 @@ export const ProblemBank = () => {
               className="glass-card"
               style={{
                 width: '100%',
-                maxWidth: '640px',
+                maxWidth: '760px',
                 maxHeight: '90vh',
                 overflowY: 'auto',
                 padding: '1.75rem'
@@ -495,12 +655,14 @@ export const ProblemBank = () => {
                 }}
               >
                 <h3 style={{ margin: 0, fontSize: '1.3rem' }}>
-                  {editingProblem ? 'Edit Problem' : 'Create Custom Problem'}
+                  {editingProblem ? 'Edit Custom Problem' : 'Create Custom Problem'}
                 </h3>
                 <button
                   type="button"
                   onClick={closeModal}
+                  aria-label="Close modal"
                   style={{
+                    width: 'auto',
                     background: 'none',
                     border: 'none',
                     color: 'var(--text-muted)',
@@ -516,7 +678,7 @@ export const ProblemBank = () => {
               {modalError && <div className="alert alert-error">{modalError}</div>}
 
               <form onSubmit={handleSaveProblem}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px', gap: '1rem', marginBottom: '1rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
                   <div>
                     <label className="form-label" htmlFor="problem-title">Title</label>
                     <input
@@ -547,27 +709,86 @@ export const ProblemBank = () => {
                   </div>
                 </div>
 
+                {/* Description with Write / Preview Toggle */}
                 <div className="form-group" style={{ marginBottom: '1rem' }}>
-                  <label className="form-label" htmlFor="problem-description">Description</label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                    <label className="form-label" htmlFor="problem-description" style={{ margin: 0 }}>
+                      Description (Markdown)
+                    </label>
+                    <div style={{ display: 'flex', gap: '0.3rem' }}>
+                      {['write', 'preview'].map((tab) => (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => setDescriptionTab(tab)}
+                          style={{
+                            width: 'auto',
+                            padding: '0.2rem 0.6rem',
+                            fontSize: '0.75rem',
+                            fontWeight: 600,
+                            borderRadius: '4px',
+                            border: '1px solid',
+                            borderColor: descriptionTab === tab ? 'var(--primary)' : 'var(--border-color)',
+                            backgroundColor: descriptionTab === tab ? 'rgba(99, 102, 241, 0.22)' : 'rgba(255, 255, 255, 0.04)',
+                            color: descriptionTab === tab ? '#a5b4fc' : 'var(--text-muted)',
+                            cursor: 'pointer',
+                            textTransform: 'capitalize'
+                          }}
+                        >
+                          {tab}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {descriptionTab === 'write' ? (
+                    <textarea
+                      id="problem-description"
+                      className="form-input"
+                      rows={5}
+                      placeholder="Describe the problem statement, input/output format, and examples..."
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      disabled={saving}
+                      style={{ resize: 'vertical', lineHeight: 1.5 }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        minHeight: '126px',
+                        padding: '0.75rem 0.9rem',
+                        borderRadius: 'var(--radius-md)',
+                        border: '1px solid var(--border-color)',
+                        backgroundColor: 'rgba(0, 0, 0, 0.28)'
+                      }}
+                    >
+                      <MarkdownPreview content={description} />
+                    </div>
+                  )}
+                </div>
+
+                {/* Optional Constraints */}
+                <div className="form-group" style={{ marginBottom: '1rem' }}>
+                  <label className="form-label" htmlFor="problem-constraints">Constraints (Optional)</label>
                   <textarea
-                    id="problem-description"
+                    id="problem-constraints"
                     className="form-input"
-                    rows={5}
-                    placeholder="Describe the problem statement, input/output format, and constraints..."
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
+                    rows={2}
+                    placeholder="e.g. 1 <= nums.length <= 10^5"
+                    value={constraints}
+                    onChange={(e) => setConstraints(e.target.value)}
                     disabled={saving}
-                    style={{ resize: 'vertical', lineHeight: 1.5 }}
+                    style={{ resize: 'vertical', fontFamily: 'monospace', fontSize: '0.84rem' }}
                   />
                 </div>
 
-                {/* Collapsible Optional Starter Code Section */}
+                {/* Starter Code Templates */}
                 <div
                   style={{
                     border: '1px solid var(--border-color)',
                     borderRadius: 'var(--radius-md)',
                     backgroundColor: 'rgba(15, 17, 26, 0.5)',
-                    marginBottom: '1.25rem',
+                    marginBottom: '1.15rem',
                     overflow: 'hidden'
                   }}
                 >
@@ -596,10 +817,7 @@ export const ProblemBank = () => {
 
                   {starterExpanded && (
                     <div style={{ padding: '0 0.9rem 0.9rem', borderTop: '1px solid var(--border-color)' }}>
-                      <p style={{ margin: '0.6rem 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        Provide optional starter code per language, or leave blank for standalone stdin/stdout solutions.
-                      </p>
-                      <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '0.6rem', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: '0.4rem', margin: '0.6rem 0', flexWrap: 'wrap' }}>
                         {STARTER_LANGUAGES.map((lang) => {
                           const isSelected = activeStarterLang === lang.id;
                           const hasContent = (starterCodeMap[lang.id] || '').trim().length > 0;
@@ -628,7 +846,7 @@ export const ProblemBank = () => {
                       </div>
 
                       <textarea
-                        rows={6}
+                        rows={5}
                         value={starterCodeMap[activeStarterLang] || ''}
                         onChange={(e) =>
                           setStarterCodeMap((prev) => ({
@@ -652,6 +870,142 @@ export const ProblemBank = () => {
                           resize: 'vertical'
                         }}
                       />
+                    </div>
+                  )}
+                </div>
+
+                {/* Dynamic Test Cases Builder */}
+                <div
+                  style={{
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'rgba(15, 17, 26, 0.5)',
+                    padding: '0.85rem 0.95rem',
+                    marginBottom: '1.25rem'
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <div>
+                      <strong style={{ fontSize: '0.88rem' }}>Test Cases ({testCases.length})</strong>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                        Public cases are shown to candidates; hidden cases remain strictly redacted.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddTestCase}
+                      disabled={saving}
+                      style={{ ...secondaryCompactButtonStyle, padding: '0.3rem 0.65rem', fontSize: '0.78rem' }}
+                    >
+                      + Add Test Case
+                    </button>
+                  </div>
+
+                  {loadingEditDetails ? (
+                    <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Loading test cases...</div>
+                  ) : testCases.length === 0 ? (
+                    <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      No test cases added yet. Click &ldquo;+ Add Test Case&rdquo; to add sample or hidden cases.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                      {testCases.map((tc, idx) => (
+                        <div
+                          key={tc.key}
+                          style={{
+                            padding: '0.65rem',
+                            borderRadius: '6px',
+                            border: '1px solid var(--border-color)',
+                            backgroundColor: 'rgba(0, 0, 0, 0.25)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '0.5rem'
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                            <span style={{ fontSize: '0.78rem', fontWeight: 600, color: tc.is_hidden ? '#fbbf24' : '#4ade80' }}>
+                              Case {idx + 1} ({tc.is_hidden ? 'Hidden' : 'Public'})
+                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={tc.is_hidden}
+                                  onChange={(e) => handleUpdateTestCase(tc.key, 'is_hidden', e.target.checked)}
+                                  disabled={saving}
+                                />
+                                Hidden
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveTestCase(tc.key)}
+                                disabled={saving}
+                                style={{
+                                  width: 'auto',
+                                  background: 'none',
+                                  border: 'none',
+                                  color: '#f87171',
+                                  fontSize: '0.76rem',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.55rem' }}>
+                            <div>
+                              <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.2rem' }}>
+                                stdin
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={tc.input}
+                                onChange={(e) => handleUpdateTestCase(tc.key, 'input', e.target.value)}
+                                disabled={saving}
+                                placeholder="e.g. 2 7 11 15&#10;9"
+                                style={{
+                                  width: '100%',
+                                  boxSizing: 'border-box',
+                                  backgroundColor: 'rgba(15, 17, 26, 0.8)',
+                                  color: 'var(--text-main)',
+                                  border: '1px solid var(--border-color)',
+                                  borderRadius: '4px',
+                                  padding: '0.4rem 0.5rem',
+                                  fontFamily: 'monospace',
+                                  fontSize: '0.8rem',
+                                  resize: 'vertical'
+                                }}
+                              />
+                            </div>
+                            <div>
+                              <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.2rem' }}>
+                                expected_output
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={tc.expected_output}
+                                onChange={(e) => handleUpdateTestCase(tc.key, 'expected_output', e.target.value)}
+                                disabled={saving}
+                                placeholder="e.g. 0 1"
+                                style={{
+                                  width: '100%',
+                                  boxSizing: 'border-box',
+                                  backgroundColor: 'rgba(15, 17, 26, 0.8)',
+                                  color: 'var(--text-main)',
+                                  border: '1px solid var(--border-color)',
+                                  borderRadius: '4px',
+                                  padding: '0.4rem 0.5rem',
+                                  fontFamily: 'monospace',
+                                  fontSize: '0.8rem',
+                                  resize: 'vertical'
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>

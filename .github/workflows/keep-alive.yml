@@ -1,0 +1,26 @@
+name: Supabase & API Keep-Alive
+
+on:
+  schedule:
+    - cron: '0 6 */2 * *'
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping API readiness endpoint (with 1 cold-start retry)
+        run: |
+          URL="https://interviewsandbox-api.onrender.com/api/health"
+          echo "Checking $URL ..."
+          if curl -sf --max-time 90 "$URL"; then
+            echo ""
+            echo "Health check passed."
+            exit 0
+          fi
+          echo "First attempt failed (possible cold start). Retrying in 15s..."
+          sleep 15
+          curl -sf --max-time 90 "$URL"
+          echo ""
+          echo "Health check passed on retry."
