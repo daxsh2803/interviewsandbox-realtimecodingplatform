@@ -22,3 +22,7 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 renderdetails.txt
+
+# Local design skill & reference screenshots
+.agents/
+design-references/

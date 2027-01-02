@@ -7,6 +7,20 @@ import { SUPPORTED_LANGUAGES, getDefaultStub } from '../config/languages';
 
 const CODE_LANGUAGES = SUPPORTED_LANGUAGES;
 
+const LANG_LABEL_MAP = SUPPORTED_LANGUAGES.reduce((acc, lang) => {
+  acc[lang.id] = lang.label;
+  return acc;
+}, {});
+
+const stripMarkdownSnippet = (text) =>
+  String(text || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*•]\s+/gm, '')
+    .replace(/[*_`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 const DIFFICULTY_FILTERS = ['ALL', 'EASY', 'MEDIUM', 'HARD'];
 
 const EMPTY_CODE_MAP = SUPPORTED_LANGUAGES.reduce((acc, lang) => {
@@ -42,11 +56,11 @@ const compactButtonStyle = {
 
 const secondaryCompactButtonStyle = {
   ...compactButtonStyle,
-  fontWeight: 500,
-  borderRadius: 'var(--radius-md)',
-  border: '1px solid var(--border-color)',
-  backgroundColor: 'rgba(255, 255, 255, 0.06)',
-  color: 'var(--text-main)',
+  fontWeight: 600,
+  borderRadius: 'var(--radius-sm)',
+  border: '1px solid var(--border-strong)',
+  backgroundColor: 'var(--bg-surface)',
+  color: 'var(--text-primary)',
   cursor: 'pointer'
 };
 
@@ -381,9 +395,9 @@ export const ProblemBank = () => {
                     fontWeight: 600,
                     borderRadius: '6px',
                     border: '1px solid',
-                    borderColor: isSelected ? 'var(--primary)' : 'var(--border-color)',
-                    backgroundColor: isSelected ? 'rgba(99, 102, 241, 0.2)' : 'rgba(255, 255, 255, 0.04)',
-                    color: isSelected ? '#a5b4fc' : 'var(--text-muted)',
+                    borderColor: isSelected ? 'var(--accent-border)' : 'var(--border-subtle)',
+                    backgroundColor: isSelected ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+                    color: isSelected ? 'var(--accent-text)' : 'var(--text-secondary)',
                     cursor: 'pointer',
                     whiteSpace: 'nowrap'
                   }}
@@ -462,9 +476,9 @@ export const ProblemBank = () => {
                               fontWeight: 600,
                               padding: '0.15rem 0.5rem',
                               borderRadius: '9999px',
-                              backgroundColor: 'rgba(99, 102, 241, 0.2)',
-                              color: '#a5b4fc',
-                              border: '1px solid rgba(99, 102, 241, 0.35)'
+                              backgroundColor: 'var(--accent-subtle)',
+                              color: 'var(--accent-text)',
+                              border: '1px solid var(--accent-border)'
                             }}
                           >
                             Owned
@@ -479,8 +493,8 @@ export const ProblemBank = () => {
                     <p
                       style={{
                         margin: 0,
-                        fontSize: '0.88rem',
-                        color: 'var(--text-muted)',
+                        fontSize: '0.86rem',
+                        color: 'var(--text-secondary)',
                         display: '-webkit-box',
                         WebkitLineClamp: 3,
                         WebkitBoxOrient: 'vertical',
@@ -488,7 +502,7 @@ export const ProblemBank = () => {
                         lineHeight: 1.5
                       }}
                     >
-                      {prob.description}
+                      {stripMarkdownSnippet(prob.description)}
                     </p>
                   </div>
 
@@ -499,15 +513,36 @@ export const ProblemBank = () => {
                       alignItems: 'center',
                       gap: '0.5rem',
                       paddingTop: '0.75rem',
-                      borderTop: '1px solid var(--border-color)',
+                      borderTop: '1px solid var(--border-subtle)',
                       flexWrap: 'wrap'
                     }}
                   >
-                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                      {starterKeys.length > 0
-                        ? `Starter: ${starterKeys.join(', ')}`
-                        : 'Standalone stdin/stdout'}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.3rem' }}>
+                      {starterKeys.length > 0 ? (
+                        starterKeys
+                          .sort((a, b) => (LANG_LABEL_MAP[a] || a).localeCompare(LANG_LABEL_MAP[b] || b))
+                          .map((langKey) => (
+                            <span
+                              key={langKey}
+                              style={{
+                                fontFamily: 'var(--font-mono)',
+                                fontSize: '0.68rem',
+                                padding: '0.1rem 0.42rem',
+                                borderRadius: '4px',
+                                backgroundColor: 'var(--bg-elevated)',
+                                border: '1px solid var(--border-subtle)',
+                                color: 'var(--text-secondary)'
+                              }}
+                            >
+                              {LANG_LABEL_MAP[langKey] || langKey}
+                            </span>
+                          ))
+                      ) : (
+                        <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                          Standalone stdin/stdout
+                        </span>
+                      )}
+                    </div>
 
                     {isOwned && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
@@ -547,10 +582,10 @@ export const ProblemBank = () => {
                                 ...compactButtonStyle,
                                 padding: '0.32rem 0.7rem',
                                 fontSize: '0.8rem',
-                                borderRadius: 'var(--radius-md)',
-                                border: '1px solid rgba(239, 68, 68, 0.4)',
-                                backgroundColor: 'rgba(239, 68, 68, 0.14)',
-                                color: '#f87171',
+                                borderRadius: 'var(--radius-sm)',
+                                border: '1px solid var(--verdict-fail-border)',
+                                backgroundColor: 'var(--verdict-fail-bg)',
+                                color: 'var(--verdict-fail)',
                                 cursor: 'pointer'
                               }}
                             >
@@ -569,26 +604,16 @@ export const ProblemBank = () => {
 
         {showModal && (
           <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              backgroundColor: 'rgba(0, 0, 0, 0.75)',
-              backdropFilter: 'blur(6px)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 1000,
-              padding: '1rem'
-            }}
+            className="modal-scrim"
             onClick={(e) => {
               if (e.target === e.currentTarget) closeModal();
             }}
           >
             <div
-              className="glass-card"
+              className="modal-panel"
               style={{
                 width: '100%',
-                maxWidth: '760px',
+                maxWidth: '780px',
                 maxHeight: '90vh',
                 overflowY: 'auto',
                 padding: '1.75rem'
@@ -676,9 +701,9 @@ export const ProblemBank = () => {
                             fontWeight: 600,
                             borderRadius: '4px',
                             border: '1px solid',
-                            borderColor: descriptionTab === tab ? 'var(--primary)' : 'var(--border-color)',
-                            backgroundColor: descriptionTab === tab ? 'rgba(99, 102, 241, 0.22)' : 'rgba(255, 255, 255, 0.04)',
-                            color: descriptionTab === tab ? '#a5b4fc' : 'var(--text-muted)',
+                            borderColor: descriptionTab === tab ? 'var(--accent-border)' : 'var(--border-subtle)',
+                            backgroundColor: descriptionTab === tab ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+                            color: descriptionTab === tab ? 'var(--accent-text)' : 'var(--text-secondary)',
                             cursor: 'pointer',
                             textTransform: 'capitalize'
                           }}
@@ -705,9 +730,9 @@ export const ProblemBank = () => {
                       style={{
                         minHeight: '126px',
                         padding: '0.75rem 0.9rem',
-                        borderRadius: 'var(--radius-md)',
-                        border: '1px solid var(--border-color)',
-                        backgroundColor: 'rgba(0, 0, 0, 0.28)'
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border-subtle)',
+                        backgroundColor: 'var(--bg-elevated)'
                       }}
                     >
                       <MarkdownRenderer content={description} emptyText="Nothing to preview yet." />
@@ -733,9 +758,9 @@ export const ProblemBank = () => {
                 {/* Starter Code Templates */}
                 <div
                   style={{
-                    border: '1px solid var(--border-color)',
+                    border: '1px solid var(--border-subtle)',
                     borderRadius: 'var(--radius-md)',
-                    backgroundColor: 'rgba(15, 17, 26, 0.5)',
+                    backgroundColor: 'var(--bg-elevated)',
                     marginBottom: '1.15rem',
                     overflow: 'hidden'
                   }}
@@ -781,9 +806,9 @@ export const ProblemBank = () => {
                                 fontSize: '0.78rem',
                                 borderRadius: '4px',
                                 border: '1px solid',
-                                borderColor: isSelected ? 'var(--primary)' : 'var(--border-color)',
-                                backgroundColor: isSelected ? 'rgba(99, 102, 241, 0.22)' : 'rgba(255, 255, 255, 0.04)',
-                                color: isSelected ? '#a5b4fc' : 'var(--text-muted)',
+                                borderColor: isSelected ? 'var(--accent-border)' : 'var(--border-subtle)',
+                                backgroundColor: isSelected ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+                                color: isSelected ? 'var(--accent-text)' : 'var(--text-secondary)',
                                 cursor: 'pointer'
                               }}
                             >
@@ -807,19 +832,19 @@ export const ProblemBank = () => {
                         style={{
                           width: '100%',
                           boxSizing: 'border-box',
-                          backgroundColor: 'rgba(0, 0, 0, 0.35)',
-                          color: 'var(--text-main)',
-                          border: '1px solid var(--border-color)',
+                          backgroundColor: 'var(--bg-surface)',
+                          color: 'var(--text-primary)',
+                          border: '1px solid var(--border-strong)',
                           borderRadius: '6px',
                           padding: '0.65rem',
-                          fontFamily: 'monospace',
-                          fontSize: '0.84rem',
-                          lineHeight: 1.45,
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '0.82rem',
+                          lineHeight: 1.5,
                           resize: 'vertical'
                         }}
                       />
                       {!(starterCodeMap[activeStarterLang] || '').trim() && (
-                        <div style={{ marginTop: '0.4rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        <div style={{ marginTop: '0.4rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                           No starter template set for {activeStarterLang} — candidates switching to {activeStarterLang} will receive a minimal comment stub (<code>{getDefaultStub(activeStarterLang).trim()}</code>), never another language&apos;s code.
                         </div>
                       )}
@@ -830,13 +855,13 @@ export const ProblemBank = () => {
                           <div
                             style={{
                               marginTop: '0.55rem',
-                              padding: '0.5rem 0.7rem',
+                              padding: '0.55rem 0.75rem',
                               borderRadius: '6px',
-                              border: '1px solid rgba(245, 158, 11, 0.4)',
-                              backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                              color: '#fcd34d',
-                              fontSize: '0.76rem',
-                              lineHeight: 1.45
+                              border: '1px solid var(--verdict-warn-border)',
+                              backgroundColor: 'var(--verdict-warn-bg)',
+                              color: 'var(--verdict-warn)',
+                              fontSize: '0.78rem',
+                              lineHeight: 1.5
                             }}
                           >
                             <strong>Note:</strong> {missingDrivers.join(', ')} {missingDrivers.length === 1 ? 'defines' : 'define'} a function/class starter stub without a matching <strong>Hidden Driver Code</strong> harness. Without a driver, code runs directly against <code>stdin</code>/<code>stdout</code> (no auto-wrapper is injected), so candidates will need to read stdin and print output unless you add a hidden driver below.
@@ -850,9 +875,9 @@ export const ProblemBank = () => {
                 {/* Collapsible Hidden Driver Code (Judge0 Harness — Optional) */}
                 <div
                   style={{
-                    border: '1px solid rgba(245, 158, 11, 0.28)',
+                    border: '1px solid var(--verdict-warn-border)',
                     borderRadius: 'var(--radius-md)',
-                    backgroundColor: 'rgba(15, 17, 26, 0.5)',
+                    backgroundColor: 'var(--verdict-warn-bg)',
                     marginBottom: '1.15rem',
                     overflow: 'hidden'
                   }}
@@ -865,25 +890,25 @@ export const ProblemBank = () => {
                       padding: '0.65rem 0.9rem',
                       background: 'transparent',
                       border: 'none',
-                      color: '#fcd34d',
+                      color: 'var(--verdict-warn)',
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
                       cursor: 'pointer',
                       fontSize: '0.86rem',
-                      fontWeight: 500
+                      fontWeight: 600
                     }}
                   >
                     <span>Hidden Driver Code (Judge0 Harness — Optional)</span>
-                    <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
                       {driverExpanded ? '▾ Hide' : '▸ Configure'}
                     </span>
                   </button>
 
                   {driverExpanded && (
-                    <div style={{ padding: '0 0.9rem 0.9rem', borderTop: '1px solid rgba(245, 158, 11, 0.2)' }}>
-                      <p style={{ margin: '0.6rem 0', fontSize: '0.77rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                        Never shown to candidates. Include <code style={{ color: '#fcd34d' }}>{'{{USER_CODE}}'}</code> where candidate code should be injected (recommended so C++/Java headers and <code style={{ color: '#fcd34d' }}>main()</code> wrap cleanly). If omitted, driver code is appended below the candidate&apos;s code. Standalone scripts reading stdin or defining <code style={{ color: '#fcd34d' }}>main()</code> bypass driver wrapping automatically.
+                    <div style={{ padding: '0 0.9rem 0.9rem', borderTop: '1px solid var(--verdict-warn-border)' }}>
+                      <p style={{ margin: '0.6rem 0', fontSize: '0.77rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                        Never shown to candidates. Include <code style={{ color: 'var(--verdict-warn)' }}>{'{{USER_CODE}}'}</code> where candidate code should be injected (recommended so C++/Java headers and <code style={{ color: 'var(--verdict-warn)' }}>main()</code> wrap cleanly). If omitted, driver code is appended below the candidate&apos;s code. Standalone scripts reading stdin or defining <code style={{ color: 'var(--verdict-warn)' }}>main()</code> bypass driver wrapping automatically.
                       </p>
                       <div style={{ display: 'flex', gap: '0.4rem', margin: '0.5rem 0 0.6rem', flexWrap: 'wrap' }}>
                         {CODE_LANGUAGES.map((lang) => {
@@ -901,9 +926,10 @@ export const ProblemBank = () => {
                                 fontSize: '0.78rem',
                                 borderRadius: '4px',
                                 border: '1px solid',
-                                borderColor: isSelected ? '#f59e0b' : 'var(--border-color)',
-                                backgroundColor: isSelected ? 'rgba(245, 158, 11, 0.18)' : 'rgba(255, 255, 255, 0.04)',
-                                color: isSelected ? '#fcd34d' : 'var(--text-muted)',
+                                borderColor: isSelected ? 'var(--verdict-warn-border)' : 'var(--border-subtle)',
+                                backgroundColor: isSelected ? 'var(--bg-surface)' : 'transparent',
+                                color: isSelected ? 'var(--verdict-warn)' : 'var(--text-secondary)',
+                                fontWeight: isSelected ? 600 : 500,
                                 cursor: 'pointer'
                               }}
                             >
@@ -927,14 +953,14 @@ export const ProblemBank = () => {
                         style={{
                           width: '100%',
                           boxSizing: 'border-box',
-                          backgroundColor: 'rgba(0, 0, 0, 0.35)',
-                          color: 'var(--text-main)',
-                          border: '1px solid rgba(245, 158, 11, 0.25)',
+                          backgroundColor: 'var(--bg-surface)',
+                          color: 'var(--text-primary)',
+                          border: '1px solid var(--verdict-warn-border)',
                           borderRadius: '6px',
                           padding: '0.65rem',
-                          fontFamily: 'monospace',
-                          fontSize: '0.84rem',
-                          lineHeight: 1.45,
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '0.82rem',
+                          lineHeight: 1.5,
                           resize: 'vertical'
                         }}
                       />
@@ -945,9 +971,9 @@ export const ProblemBank = () => {
                 {/* Dynamic Test Cases Builder */}
                 <div
                   style={{
-                    border: '1px solid var(--border-color)',
+                    border: '1px solid var(--border-subtle)',
                     borderRadius: 'var(--radius-md)',
-                    backgroundColor: 'rgba(15, 17, 26, 0.5)',
+                    backgroundColor: 'var(--bg-elevated)',
                     padding: '0.85rem 0.95rem',
                     marginBottom: '1.25rem'
                   }}
@@ -983,15 +1009,15 @@ export const ProblemBank = () => {
                           style={{
                             padding: '0.65rem',
                             borderRadius: '6px',
-                            border: '1px solid var(--border-color)',
-                            backgroundColor: 'rgba(0, 0, 0, 0.25)',
+                            border: '1px solid var(--border-subtle)',
+                            backgroundColor: 'var(--bg-surface)',
                             display: 'flex',
                             flexDirection: 'column',
                             gap: '0.5rem'
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                            <span style={{ fontSize: '0.78rem', fontWeight: 600, color: tc.is_hidden ? '#fbbf24' : '#4ade80' }}>
+                            <span style={{ fontSize: '0.78rem', fontWeight: 600, color: tc.is_hidden ? 'var(--verdict-warn)' : 'var(--verdict-pass)' }}>
                               Case {idx + 1} ({tc.is_hidden ? 'Hidden' : 'Public'})
                             </span>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -1036,12 +1062,12 @@ export const ProblemBank = () => {
                                 style={{
                                   width: '100%',
                                   boxSizing: 'border-box',
-                                  backgroundColor: 'rgba(15, 17, 26, 0.8)',
-                                  color: 'var(--text-main)',
-                                  border: '1px solid var(--border-color)',
+                                  backgroundColor: 'var(--bg-elevated)',
+                                  color: 'var(--text-primary)',
+                                  border: '1px solid var(--border-subtle)',
                                   borderRadius: '4px',
                                   padding: '0.4rem 0.5rem',
-                                  fontFamily: 'monospace',
+                                  fontFamily: 'var(--font-mono)',
                                   fontSize: '0.8rem',
                                   resize: 'vertical'
                                 }}
@@ -1060,12 +1086,12 @@ export const ProblemBank = () => {
                                 style={{
                                   width: '100%',
                                   boxSizing: 'border-box',
-                                  backgroundColor: 'rgba(15, 17, 26, 0.8)',
-                                  color: 'var(--text-main)',
-                                  border: '1px solid var(--border-color)',
+                                  backgroundColor: 'var(--bg-elevated)',
+                                  color: 'var(--text-primary)',
+                                  border: '1px solid var(--border-subtle)',
                                   borderRadius: '4px',
                                   padding: '0.4rem 0.5rem',
-                                  fontFamily: 'monospace',
+                                  fontFamily: 'var(--font-mono)',
                                   fontSize: '0.8rem',
                                   resize: 'vertical'
                                 }}

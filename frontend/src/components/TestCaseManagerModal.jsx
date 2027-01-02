@@ -93,7 +93,7 @@ export const TestCaseManagerModal = ({
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.75)',
+        backgroundColor: 'var(--bg-scrim)',
         backdropFilter: 'blur(6px)',
         display: 'flex',
         alignItems: 'center',
@@ -219,7 +219,7 @@ export const TestCaseManagerModal = ({
                   border: '1px solid var(--border-color)',
                   borderRadius: '8px',
                   padding: '0.85rem 1rem',
-                  backgroundColor: 'rgba(15, 17, 26, 0.55)'
+                  backgroundColor: 'var(--bg-elevated)'
                 }}
               >
                 <div
@@ -290,7 +290,7 @@ export const TestCaseManagerModal = ({
                         margin: 0,
                         padding: '0.5rem',
                         borderRadius: '4px',
-                        backgroundColor: 'rgba(0, 0, 0, 0.38)',
+                        backgroundColor: 'var(--bg-code)',
                         color: 'var(--text-main)',
                         fontFamily: 'monospace',
                         fontSize: '0.82rem',
@@ -312,7 +312,7 @@ export const TestCaseManagerModal = ({
                         margin: 0,
                         padding: '0.5rem',
                         borderRadius: '4px',
-                        backgroundColor: 'rgba(0, 0, 0, 0.38)',
+                        backgroundColor: 'var(--bg-code)',
                         color: 'var(--text-main)',
                         fontFamily: 'monospace',
                         fontSize: '0.82rem',
@@ -368,7 +368,7 @@ export const TestCaseManagerModal = ({
                   style={{
                     width: '100%',
                     boxSizing: 'border-box',
-                    backgroundColor: 'rgba(15, 17, 26, 0.7)',
+                    backgroundColor: 'var(--bg-surface)',
                     color: 'var(--text-main)',
                     border: '1px solid var(--border-color)',
                     borderRadius: '6px',
@@ -394,7 +394,7 @@ export const TestCaseManagerModal = ({
                   style={{
                     width: '100%',
                     boxSizing: 'border-box',
-                    backgroundColor: 'rgba(15, 17, 26, 0.7)',
+                    backgroundColor: 'var(--bg-surface)',
                     color: 'var(--text-main)',
                     border: '1px solid var(--border-color)',
                     borderRadius: '6px',

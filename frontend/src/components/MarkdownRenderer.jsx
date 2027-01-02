@@ -11,12 +11,13 @@ const renderInlineMarkdown = (text) => {
         <code
           key={i}
           style={{
-            backgroundColor: 'rgba(255, 255, 255, 0.08)',
+            backgroundColor: 'var(--bg-elevated)',
+            border: '1px solid var(--border-subtle)',
             padding: '0.1rem 0.35rem',
             borderRadius: '4px',
-            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-            fontSize: '0.86em',
-            color: '#e2e8f0'
+            fontFamily: 'var(--font-mono)',
+            fontSize: '0.84em',
+            color: 'var(--text-primary)'
           }}
         >
           {tok.slice(1, -1)}
@@ -51,15 +52,15 @@ export const MarkdownRenderer = ({ content, emptyText = 'No content provided.' }
               key={bIdx}
               style={{
                 margin: '0.2rem 0',
-                padding: '0.65rem 0.8rem',
+                padding: '0.65rem 0.85rem',
                 borderRadius: '6px',
-                backgroundColor: 'rgba(0, 0, 0, 0.45)',
-                border: '1px solid var(--border-color)',
-                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                backgroundColor: 'var(--bg-code)',
+                border: '1px solid var(--border-subtle)',
+                fontFamily: 'var(--font-mono)',
                 fontSize: '0.82rem',
-                lineHeight: 1.5,
+                lineHeight: 1.55,
                 overflowX: 'auto',
-                color: '#e2e8f0'
+                color: 'var(--text-primary)'
               }}
             >
               <code>{codeBody}</code>

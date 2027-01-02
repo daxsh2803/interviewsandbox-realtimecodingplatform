@@ -150,7 +150,7 @@ const VideoTile = ({
             height: '24px',
             borderRadius: '6px',
             border: '1px solid rgba(255, 255, 255, 0.22)',
-            backgroundColor: 'rgba(15, 17, 26, 0.78)',
+            backgroundColor: 'rgba(14, 14, 16, 0.80)',
             color: '#e2e8f0',
             display: 'inline-flex',
             alignItems: 'center',
@@ -175,7 +175,7 @@ const VideoTile = ({
           gap: '0.3rem',
           padding: isStage ? '0.28rem 0.6rem' : '0.18rem 0.45rem',
           borderRadius: '5px',
-          backgroundColor: 'rgba(15, 17, 26, 0.8)',
+          backgroundColor: 'rgba(14, 14, 16, 0.82)',
           fontSize: isStage ? '0.8rem' : '0.7rem',
           color: '#f8fafc',
         }}
@@ -357,7 +357,7 @@ export const VideoCallOverlay = ({
               width: 'auto',
               background: 'transparent',
               border: 'none',
-              color: '#fca5a5',
+              color: 'var(--verdict-fail)',
               cursor: 'pointer',
               fontWeight: 700,
               fontSize: '0.85rem',
@@ -415,7 +415,7 @@ export const VideoCallOverlay = ({
         gap: '0.5rem',
         padding: '0.45rem 0.65rem',
         borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-        backgroundColor: 'rgba(15, 17, 26, 0.65)',
+        backgroundColor: 'rgba(22, 22, 25, 0.78)',
       }}
     >
       <button
@@ -575,8 +575,8 @@ export const VideoCallOverlay = ({
               style={{
                 margin: '0.5rem 0.85rem 0',
                 fontSize: '0.76rem',
-                color: callError ? '#fca5a5' : '#fcd34d',
-                backgroundColor: 'rgba(0,0,0,0.38)',
+                color: callError ? 'var(--verdict-fail)' : 'var(--verdict-warn)',
+                backgroundColor: 'rgba(14, 14, 16, 0.56)',
                 padding: '0.35rem 0.65rem',
                 borderRadius: '6px',
               }}
@@ -807,7 +807,7 @@ export const VideoCallOverlay = ({
 
       <div style={{ padding: '0.55rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
         {(callNotice || callError) && (
-          <div style={{ fontSize: '0.72rem', color: callError ? '#fca5a5' : '#fcd34d', backgroundColor: 'rgba(0,0,0,0.35)', padding: '0.3rem 0.5rem', borderRadius: '5px' }}>
+          <div style={{ fontSize: '0.72rem', color: callError ? 'var(--verdict-fail)' : 'var(--verdict-warn)', backgroundColor: 'rgba(14, 14, 16, 0.52)', padding: '0.3rem 0.5rem', borderRadius: '5px' }}>
             {callError || callNotice}
           </div>
         )}

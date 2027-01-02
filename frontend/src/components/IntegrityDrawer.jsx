@@ -112,7 +112,7 @@ export const IntegrityDrawer = ({ isOpen, onClose, events = [], summary = {} }) 
           style={{
             padding: '0.5rem 0.6rem',
             borderRadius: '6px',
-            backgroundColor: 'rgba(15, 17, 26, 0.55)',
+            backgroundColor: 'var(--bg-elevated)',
             border: '1px solid var(--border-color)'
           }}
         >
@@ -128,7 +128,7 @@ export const IntegrityDrawer = ({ isOpen, onClose, events = [], summary = {} }) 
           style={{
             padding: '0.5rem 0.6rem',
             borderRadius: '6px',
-            backgroundColor: 'rgba(15, 17, 26, 0.55)',
+            backgroundColor: 'var(--bg-elevated)',
             border: '1px solid var(--border-color)'
           }}
         >
@@ -144,7 +144,7 @@ export const IntegrityDrawer = ({ isOpen, onClose, events = [], summary = {} }) 
           style={{
             padding: '0.5rem 0.6rem',
             borderRadius: '6px',
-            backgroundColor: 'rgba(15, 17, 26, 0.55)',
+            backgroundColor: 'var(--bg-elevated)',
             border: '1px solid var(--border-color)'
           }}
         >
@@ -164,7 +164,7 @@ export const IntegrityDrawer = ({ isOpen, onClose, events = [], summary = {} }) 
             style={{
               padding: '1rem',
               borderRadius: '6px',
-              backgroundColor: 'rgba(15, 17, 26, 0.45)',
+              backgroundColor: 'var(--bg-elevated)',
               border: '1px solid var(--border-color)',
               color: 'var(--text-muted)',
               fontSize: '0.83rem',
@@ -182,7 +182,7 @@ export const IntegrityDrawer = ({ isOpen, onClose, events = [], summary = {} }) 
                 style={{
                   padding: '0.6rem 0.75rem',
                   borderRadius: '6px',
-                  backgroundColor: 'rgba(15, 17, 26, 0.55)',
+                  backgroundColor: 'var(--bg-elevated)',
                   border: '1px solid',
                   borderColor: isFlag ? 'rgba(245, 158, 11, 0.35)' : 'var(--border-color)'
                 }}
@@ -212,7 +212,7 @@ export const IntegrityDrawer = ({ isOpen, onClose, events = [], summary = {} }) 
                       marginBottom: 0,
                       padding: '0.4rem 0.5rem',
                       borderRadius: '4px',
-                      backgroundColor: 'rgba(0, 0, 0, 0.35)',
+                      backgroundColor: 'var(--bg-code)',
                       color: '#cbd5e1',
                       fontSize: '0.74rem',
                       whiteSpace: 'pre-wrap',

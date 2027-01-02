@@ -267,11 +267,11 @@ export const ProblemPanel = ({
 
         {isInterviewer && (
           <button
-            className="btn btn-primary"
+            className="btn btn-secondary"
             style={{
               width: 'auto',
-              padding: '0.35rem 0.75rem',
-              fontSize: '0.8rem',
+              padding: '0.3rem 0.7rem',
+              fontSize: '0.78rem',
               margin: '0 0.5rem',
               whiteSpace: 'nowrap'
             }}
@@ -297,9 +297,9 @@ export const ProblemPanel = ({
             style={{
               marginTop: '1.25rem',
               padding: '0.75rem 0.9rem',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'rgba(15, 17, 26, 0.55)'
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--border-subtle)',
+              backgroundColor: 'var(--bg-canvas)'
             }}
           >
             <div

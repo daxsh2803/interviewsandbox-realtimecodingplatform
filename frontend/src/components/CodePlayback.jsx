@@ -189,7 +189,7 @@ export const CodePlayback = ({
           padding: '1.5rem',
           borderRadius: '8px',
           border: '1px dashed var(--border-color)',
-          backgroundColor: 'rgba(15, 17, 26, 0.45)',
+          backgroundColor: 'var(--bg-elevated)',
           color: 'var(--text-muted)',
           textAlign: 'center',
           fontSize: '0.88rem'
@@ -211,7 +211,7 @@ export const CodePlayback = ({
         border: '1px solid var(--border-color)',
         borderRadius: '8px',
         overflow: 'hidden',
-        backgroundColor: 'rgba(15, 17, 26, 0.7)'
+        backgroundColor: 'var(--bg-surface)'
       }}
     >
       {/* Top Info Bar */}
@@ -316,7 +316,7 @@ export const CodePlayback = ({
                   height: '8px',
                   borderRadius: '50%',
                   backgroundColor: marker.color,
-                  border: '1px solid rgba(15, 17, 26, 0.9)',
+                  border: '1px solid var(--bg-canvas)',
                   padding: 0,
                   cursor: 'pointer',
                   zIndex: 2

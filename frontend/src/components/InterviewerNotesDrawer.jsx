@@ -234,7 +234,7 @@ export const InterviewerNotesDrawer = ({ isOpen, onClose, interviewId }) => {
                   gap: '0.5rem',
                   padding: '0.45rem 0.6rem',
                   borderRadius: '6px',
-                  backgroundColor: 'rgba(15, 17, 26, 0.5)',
+                  backgroundColor: 'var(--bg-elevated)',
                   border: '1px solid var(--border-color)'
                 }}
               >
@@ -319,7 +319,7 @@ export const InterviewerNotesDrawer = ({ isOpen, onClose, interviewId }) => {
                 width: '100%',
                 minHeight: '130px',
                 boxSizing: 'border-box',
-                backgroundColor: 'rgba(15, 17, 26, 0.7)',
+                backgroundColor: 'var(--bg-surface)',
                 color: 'var(--text-main)',
                 border: '1px solid var(--border-color)',
                 borderRadius: '6px',

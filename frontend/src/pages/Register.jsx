@@ -98,22 +98,16 @@ export const Register = () => {
           </button>
         </form>
 
-        <div style={{ marginTop: '1.25rem', paddingTop: '1.25rem', borderTop: '1px solid var(--border-color)' }}>
+        <div style={{ marginTop: '1.25rem', paddingTop: '1.25rem', borderTop: '1px solid var(--border-subtle)' }}>
           <button
             type="button"
-            className="btn"
+            className="btn btn-secondary"
             onClick={handleTryDemo}
             disabled={isSubmitting || isDemoLoading}
-            style={{
-              background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.25), rgba(56, 189, 248, 0.2))',
-              border: '1px solid rgba(99, 102, 241, 0.5)',
-              color: '#e0e7ff',
-              fontWeight: 600
-            }}
           >
             {isDemoLoading ? 'Launching Live Demo...' : 'Try Live Demo (No Sign-Up)'}
           </button>
-          <p style={{ textAlign: 'center', marginTop: '0.5rem', marginBottom: 0, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+          <p style={{ textAlign: 'center', marginTop: '0.5rem', marginBottom: 0, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
             Instant recruiter sandbox with Two Sum, live CRDT editor &amp; code execution
           </p>
         </div>

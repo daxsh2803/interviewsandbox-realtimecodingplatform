@@ -26,17 +26,17 @@ const CRITERIA = [
 ];
 
 const RECOMMENDATION_STYLES = {
-  STRONG_HIRE: { label: 'STRONG HIRE', color: '#4ade80', bg: 'rgba(34, 197, 94, 0.2)', border: 'rgba(34, 197, 94, 0.45)' },
-  HIRE: { label: 'HIRE', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.18)', border: 'rgba(56, 189, 248, 0.45)' },
-  LEAN_HIRE: { label: 'LEAN HIRE', color: '#fbbf24', bg: 'rgba(245, 158, 11, 0.18)', border: 'rgba(245, 158, 11, 0.45)' },
-  NO_HIRE: { label: 'NO HIRE', color: '#f87171', bg: 'rgba(239, 68, 68, 0.18)', border: 'rgba(239, 68, 68, 0.45)' },
-  UNDECIDED: { label: 'UNDECIDED', color: '#94a3b8', bg: 'rgba(148, 163, 184, 0.16)', border: 'rgba(148, 163, 184, 0.35)' }
+  STRONG_HIRE: { label: 'STRONG HIRE', color: 'var(--verdict-pass)', bg: 'var(--verdict-pass-bg)', border: 'var(--verdict-pass-border)' },
+  HIRE: { label: 'HIRE', color: 'var(--accent-text)', bg: 'var(--accent-subtle)', border: 'var(--accent-border)' },
+  LEAN_HIRE: { label: 'LEAN HIRE', color: 'var(--verdict-warn)', bg: 'var(--verdict-warn-bg)', border: 'var(--verdict-warn-border)' },
+  NO_HIRE: { label: 'NO HIRE', color: 'var(--verdict-fail)', bg: 'var(--verdict-fail-bg)', border: 'var(--verdict-fail-border)' },
+  UNDECIDED: { label: 'UNDECIDED', color: 'var(--verdict-neutral)', bg: 'var(--verdict-neutral-bg)', border: 'var(--verdict-neutral-border)' }
 };
 
 const getStatusColor = (status) => {
-  if (status === 'Accepted') return '#4ade80';
-  if (status === 'Processing') return '#fbbf24';
-  return '#f87171';
+  if (status === 'Accepted') return 'var(--verdict-pass)';
+  if (status === 'Processing') return 'var(--verdict-warn)';
+  return 'var(--verdict-fail)';
 };
 
 const formatMemoryKB = (memoryBytes) => {
@@ -59,10 +59,10 @@ const formatActualDuration = (interview) => {
 
 const cardStyle = {
   backgroundColor: 'var(--bg-surface)',
-  border: '1px solid var(--border-color)',
+  border: '1px solid var(--border-subtle)',
   borderRadius: 'var(--radius-lg)',
   padding: '1.25rem 1.5rem',
-  boxShadow: 'var(--shadow-md)'
+  boxShadow: 'var(--shadow-sm)'
 };
 
 const ReportTestBreakdown = ({ results = [], selectedIdx, onSelectCase }) => {
@@ -128,10 +128,10 @@ const ReportTestBreakdown = ({ results = [], selectedIdx, onSelectCase }) => {
       {selected && (
         <div
           style={{
-            border: '1px solid var(--border-color)',
+            border: '1px solid var(--border-subtle)',
             borderRadius: '6px',
             padding: '0.75rem',
-            backgroundColor: 'rgba(15, 17, 26, 0.55)'
+            backgroundColor: 'var(--bg-elevated)'
           }}
         >
           <div
@@ -164,7 +164,7 @@ const ReportTestBreakdown = ({ results = [], selectedIdx, onSelectCase }) => {
                 color: 'var(--text-muted)',
                 fontSize: '0.82rem',
                 padding: '0.55rem 0.7rem',
-                backgroundColor: 'rgba(255, 255, 255, 0.03)',
+                backgroundColor: 'var(--bg-elevated)',
                 borderRadius: '4px'
               }}
             >
@@ -183,7 +183,7 @@ const ReportTestBreakdown = ({ results = [], selectedIdx, onSelectCase }) => {
                   <strong className="report-muted" style={{ color: 'var(--text-muted)', fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem' }}>
                     Input
                   </strong>
-                  <pre className="report-code-block" style={{ backgroundColor: 'rgba(0, 0, 0, 0.35)', padding: '0.5rem', borderRadius: '4px', margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.82rem', maxHeight: '140px', overflowY: 'auto' }}>
+                  <pre className="report-code-block" style={{ backgroundColor: 'var(--bg-code)', border: '1px solid var(--border-subtle)', padding: '0.5rem', borderRadius: '4px', margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', maxHeight: '140px', overflowY: 'auto' }}>
                     {selected.input ?? ''}
                   </pre>
                 </div>
@@ -192,7 +192,7 @@ const ReportTestBreakdown = ({ results = [], selectedIdx, onSelectCase }) => {
                   <strong className="report-muted" style={{ color: 'var(--text-muted)', fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem' }}>
                     Expected Output
                   </strong>
-                  <pre className="report-code-block" style={{ backgroundColor: 'rgba(0, 0, 0, 0.35)', padding: '0.5rem', borderRadius: '4px', margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.82rem', maxHeight: '140px', overflowY: 'auto' }}>
+                  <pre className="report-code-block" style={{ backgroundColor: 'var(--bg-code)', border: '1px solid var(--border-subtle)', padding: '0.5rem', borderRadius: '4px', margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', maxHeight: '140px', overflowY: 'auto' }}>
                     {selected.expectedOutput ?? ''}
                   </pre>
                 </div>
@@ -201,7 +201,7 @@ const ReportTestBreakdown = ({ results = [], selectedIdx, onSelectCase }) => {
                   <strong className="report-muted" style={{ color: 'var(--text-muted)', fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem' }}>
                     Actual Output
                   </strong>
-                  <pre className="report-code-block" style={{ backgroundColor: 'rgba(0, 0, 0, 0.35)', padding: '0.5rem', borderRadius: '4px', margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.82rem', maxHeight: '140px', overflowY: 'auto' }}>
+                  <pre className="report-code-block" style={{ backgroundColor: 'var(--bg-code)', padding: '0.5rem', borderRadius: '4px', margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.82rem', maxHeight: '140px', overflowY: 'auto' }}>
                     {selected.actualOutput ?? ''}
                   </pre>
                 </div>
@@ -212,7 +212,7 @@ const ReportTestBreakdown = ({ results = [], selectedIdx, onSelectCase }) => {
                   <strong style={{ color: '#f87171', fontSize: '0.78rem', display: 'block', marginBottom: '0.25rem' }}>
                     stderr / compilation output
                   </strong>
-                  <pre className="report-code-block" style={{ backgroundColor: 'rgba(0, 0, 0, 0.35)', padding: '0.5rem', borderRadius: '4px', margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.82rem', color: '#f87171', maxHeight: '140px', overflowY: 'auto' }}>
+                  <pre className="report-code-block" style={{ backgroundColor: 'var(--bg-code)', padding: '0.5rem', borderRadius: '4px', margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.82rem', color: '#f87171', maxHeight: '140px', overflowY: 'auto' }}>
                     {selected.stderr}
                   </pre>
                 </div>
@@ -470,8 +470,8 @@ export const InterviewReport = () => {
                       borderRadius: '9999px',
                       fontSize: '0.75rem',
                       fontWeight: 700,
-                      backgroundColor: 'rgba(99, 102, 241, 0.2)',
-                      color: '#a5b4fc',
+                      backgroundColor: 'var(--accent-subtle)',
+                      color: 'var(--accent-text)',
                       border: '1px solid rgba(99, 102, 241, 0.4)'
                     }}
                   >
@@ -501,7 +501,7 @@ export const InterviewReport = () => {
                   fontWeight: 500,
                   borderRadius: 'var(--radius-md)',
                   border: '1px solid var(--border-color)',
-                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                  backgroundColor: 'var(--bg-elevated)',
                   color: 'var(--text-main)',
                   cursor: 'pointer',
                   whiteSpace: 'nowrap'
@@ -519,7 +519,7 @@ export const InterviewReport = () => {
                   fontWeight: 500,
                   borderRadius: 'var(--radius-md)',
                   border: '1px solid var(--border-color)',
-                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                  backgroundColor: 'var(--bg-elevated)',
                   color: 'var(--text-main)',
                   cursor: 'pointer',
                   whiteSpace: 'nowrap'
@@ -555,7 +555,7 @@ export const InterviewReport = () => {
                   gap: '0.45rem',
                   padding: '0.22rem 0.6rem',
                   borderRadius: '9999px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                  backgroundColor: 'var(--bg-elevated)',
                   border: '1px solid var(--border-color)',
                   fontSize: '0.8rem'
                 }}
@@ -567,8 +567,8 @@ export const InterviewReport = () => {
                     fontWeight: 600,
                     padding: '0.08rem 0.4rem',
                     borderRadius: '9999px',
-                    backgroundColor: p.role === 'INTERVIEWER' ? 'rgba(99, 102, 241, 0.2)' : 'rgba(34, 197, 94, 0.16)',
-                    color: p.role === 'INTERVIEWER' ? '#a5b4fc' : '#4ade80'
+                    backgroundColor: p.role === 'INTERVIEWER' ? 'var(--accent-subtle)' : 'rgba(34, 197, 94, 0.16)',
+                    color: p.role === 'INTERVIEWER' ? 'var(--accent-text)' : '#4ade80'
                   }}
                 >
                   {p.role}
@@ -590,7 +590,7 @@ export const InterviewReport = () => {
             <div className="report-muted" style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.35rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               Scorecard Average
             </div>
-            <div style={{ fontSize: '1.35rem', fontWeight: 700, color: averageScore ? '#a5b4fc' : 'var(--text-main)' }}>
+            <div style={{ fontSize: '1.35rem', fontWeight: 700, color: averageScore ? 'var(--accent-text)' : 'var(--text-main)' }}>
               {averageScore ? `${averageScore} / 5.0` : 'Unrated'}
             </div>
           </div>
@@ -678,7 +678,7 @@ export const InterviewReport = () => {
                   padding: '0.65rem 0.8rem',
                   borderRadius: '8px',
                   border: '1px solid var(--border-color)',
-                  backgroundColor: 'rgba(15, 17, 26, 0.45)',
+                  backgroundColor: 'var(--bg-elevated)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
@@ -754,7 +754,7 @@ export const InterviewReport = () => {
               width: '100%',
               minHeight: '120px',
               boxSizing: 'border-box',
-              backgroundColor: 'rgba(15, 17, 26, 0.7)',
+              backgroundColor: 'var(--bg-elevated)',
               color: 'var(--text-main)',
               border: '1px solid var(--border-color)',
               borderRadius: '6px',
@@ -804,7 +804,7 @@ export const InterviewReport = () => {
                 padding: '0.35rem 0.75rem',
                 borderRadius: '6px',
                 border: '1px solid var(--border-color)',
-                backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                backgroundColor: 'var(--bg-elevated)',
                 color: 'var(--text-main)',
                 fontSize: '0.8rem',
                 cursor: 'pointer'
@@ -816,25 +816,25 @@ export const InterviewReport = () => {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem' }}>
-            <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(15, 17, 26, 0.45)' }}>
+            <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-elevated)' }}>
               <div className="report-muted" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Tab Switches</div>
               <div style={{ fontSize: '1.1rem', fontWeight: 700, color: (integritySummary.tabSwitches || 0) > 0 ? '#fbbf24' : 'var(--text-main)' }}>
                 {integritySummary.tabSwitches || 0}
               </div>
             </div>
-            <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(15, 17, 26, 0.45)' }}>
+            <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-elevated)' }}>
               <div className="report-muted" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Window Focus Loss</div>
               <div style={{ fontSize: '1.1rem', fontWeight: 700, color: (integritySummary.windowBlurs || 0) > 0 ? '#fbbf24' : 'var(--text-main)' }}>
                 {integritySummary.windowBlurs || 0}
               </div>
             </div>
-            <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(15, 17, 26, 0.45)' }}>
+            <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-elevated)' }}>
               <div className="report-muted" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Time Away</div>
               <div style={{ fontSize: '1.1rem', fontWeight: 700 }}>
                 {formatDurationHuman(integritySummary.totalAwayMs || 0)}
               </div>
             </div>
-            <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(15, 17, 26, 0.45)' }}>
+            <div style={{ padding: '0.6rem 0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-elevated)' }}>
               <div className="report-muted" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Large Pastes</div>
               <div style={{ fontSize: '1.1rem', fontWeight: 700, color: (integritySummary.largePastes || 0) > 0 ? '#fbbf24' : 'var(--text-main)' }}>
                 {integritySummary.largePastes || 0}
@@ -856,7 +856,7 @@ export const InterviewReport = () => {
                       padding: '0.5rem 0.75rem',
                       borderRadius: '6px',
                       border: '1px solid var(--border-color)',
-                      backgroundColor: 'rgba(15, 17, 26, 0.5)',
+                      backgroundColor: 'var(--bg-elevated)',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '0.25rem'
@@ -874,7 +874,7 @@ export const InterviewReport = () => {
                       </span>
                     </div>
                     {ev.event_type === 'LARGE_PASTE' && ev.metadata?.preview && (
-                      <pre className="report-code-block" style={{ margin: 0, padding: '0.4rem 0.55rem', borderRadius: '4px', backgroundColor: 'rgba(0,0,0,0.35)', fontSize: '0.74rem', whiteSpace: 'pre-wrap' }}>
+                      <pre className="report-code-block" style={{ margin: 0, padding: '0.4rem 0.55rem', borderRadius: '4px', backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontSize: '0.74rem', whiteSpace: 'pre-wrap' }}>
                         {ev.metadata.preview}
                       </pre>
                     )}
@@ -938,8 +938,8 @@ export const InterviewReport = () => {
                         borderRadius: '6px',
                         border: '1px solid',
                         borderColor: isActive ? 'var(--primary, #6366f1)' : 'var(--border-color)',
-                        backgroundColor: isActive ? 'rgba(99, 102, 241, 0.2)' : 'rgba(255, 255, 255, 0.04)',
-                        color: isActive ? '#a5b4fc' : 'var(--text-main)',
+                        backgroundColor: isActive ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+                        color: isActive ? 'var(--accent-text)' : 'var(--text-main)',
                         fontSize: '0.82rem',
                         fontWeight: isActive ? 700 : 500,
                         cursor: 'pointer'
@@ -970,7 +970,7 @@ export const InterviewReport = () => {
                   padding: '0.7rem 0.9rem',
                   borderRadius: '8px',
                   border: '1px solid var(--border-color)',
-                  backgroundColor: 'rgba(15, 17, 26, 0.45)'
+                  backgroundColor: 'var(--bg-elevated)'
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
@@ -1040,7 +1040,7 @@ export const InterviewReport = () => {
                 <pre
                   className="report-code-block print-only"
                   style={{
-                    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+                    backgroundColor: 'var(--bg-scrim)',
                     padding: '0.85rem 1rem',
                     borderRadius: '6px',
                     border: '1px solid var(--border-color)',
@@ -1077,7 +1077,7 @@ export const InterviewReport = () => {
                           style={{
                             border: '1px solid var(--border-color)',
                             borderRadius: '8px',
-                            backgroundColor: 'rgba(15, 17, 26, 0.45)',
+                            backgroundColor: 'var(--bg-elevated)',
                             overflow: 'hidden'
                           }}
                         >
@@ -1106,7 +1106,7 @@ export const InterviewReport = () => {
                               <span style={{ fontFamily: 'monospace', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                                 {passed} / {total} passed
                               </span>
-                              <span style={{ padding: '0.1rem 0.45rem', borderRadius: '4px', backgroundColor: 'rgba(255, 255, 255, 0.06)', color: 'var(--text-muted)', fontSize: '0.74rem' }}>
+                              <span style={{ padding: '0.1rem 0.45rem', borderRadius: '4px', backgroundColor: 'var(--bg-elevated)', color: 'var(--text-muted)', fontSize: '0.74rem' }}>
                                 {sub.language}
                               </span>
                             </div>

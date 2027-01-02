@@ -615,7 +615,7 @@ export const WhiteboardPanel = ({ interviewId, readOnly = false }) => {
       )}
 
       {syncError && (
-        <div style={{ padding: '0.3rem 0.75rem', backgroundColor: 'rgba(239, 68, 68, 0.16)', borderBottom: '1px solid rgba(239, 68, 68, 0.35)', color: '#fca5a5', fontSize: '0.76rem' }}>
+        <div style={{ padding: '0.3rem 0.75rem', backgroundColor: 'rgba(239, 68, 68, 0.16)', borderBottom: '1px solid rgba(239, 68, 68, 0.35)', color: 'var(--verdict-fail)', fontSize: '0.76rem' }}>
           {syncError}
         </div>
       )}
@@ -701,7 +701,7 @@ export const WhiteboardPanel = ({ interviewId, readOnly = false }) => {
               pointerEvents: 'none',
               padding: '0.4rem 0.85rem',
               borderRadius: '9999px',
-              backgroundColor: 'rgba(15, 17, 26, 0.78)',
+              backgroundColor: 'rgba(14, 14, 16, 0.80)',
               border: '1px solid var(--border-color)',
               color: 'var(--text-muted)',
               fontSize: '0.78rem',

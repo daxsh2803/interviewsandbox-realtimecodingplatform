@@ -10,25 +10,25 @@ const CRITERIA_LABELS = {
 };
 
 const REC_BADGE_MAP = {
-  'Strong Hire': { color: '#4ade80', bg: 'rgba(34, 197, 94, 0.2)', border: 'rgba(34, 197, 94, 0.45)' },
-  Hire: { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.18)', border: 'rgba(56, 189, 248, 0.45)' },
-  'Lean Hire': { color: '#fbbf24', bg: 'rgba(245, 158, 11, 0.18)', border: 'rgba(245, 158, 11, 0.45)' },
-  'No Hire': { color: '#f87171', bg: 'rgba(239, 68, 68, 0.18)', border: 'rgba(239, 68, 68, 0.45)' },
-  'Insufficient Evidence': { color: '#cbd5e1', bg: 'rgba(148, 163, 184, 0.16)', border: 'rgba(148, 163, 184, 0.38)' },
+  'Strong Hire': { color: 'var(--verdict-pass)', bg: 'var(--verdict-pass-bg)', border: 'var(--verdict-pass-border)' },
+  Hire: { color: 'var(--accent-text)', bg: 'var(--accent-subtle)', border: 'var(--accent-border)' },
+  'Lean Hire': { color: 'var(--verdict-warn)', bg: 'var(--verdict-warn-bg)', border: 'var(--verdict-warn-border)' },
+  'No Hire': { color: 'var(--verdict-fail)', bg: 'var(--verdict-fail-bg)', border: 'var(--verdict-fail-border)' },
+  'Insufficient Evidence': { color: 'var(--verdict-neutral)', bg: 'var(--verdict-neutral-bg)', border: 'var(--verdict-neutral-border)' },
 };
 
 const CONF_COLORS = {
-  high: '#4ade80',
-  medium: '#fbbf24',
-  low: '#94a3b8',
+  high: 'var(--verdict-pass)',
+  medium: 'var(--verdict-warn)',
+  low: 'var(--text-secondary)',
 };
 
 const cardStyle = {
   backgroundColor: 'var(--bg-surface)',
-  border: '1px solid rgba(99, 102, 241, 0.35)',
+  border: '1px solid var(--border-subtle)',
   borderRadius: 'var(--radius-lg)',
   padding: '1.25rem 1.5rem',
-  boxShadow: 'var(--shadow-md)',
+  boxShadow: 'var(--shadow-sm)',
 };
 
 export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
@@ -130,17 +130,17 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.85rem', flexWrap: 'wrap', marginBottom: '0.9rem' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <Sparkles size={18} color="#a5b4fc" />
-            <h2 style={{ fontSize: '1.15rem', margin: 0 }}>AI Rubric Draft (Human Review Required)</h2>
+            <Sparkles size={18} color="var(--accent-text)" aria-hidden="true" />
+            <h2 style={{ fontSize: '1.1rem', margin: 0 }}>AI Rubric Draft (Human Review Required)</h2>
             <span
               style={{
                 fontSize: '0.68rem',
                 fontWeight: 700,
                 padding: '0.14rem 0.5rem',
                 borderRadius: '9999px',
-                backgroundColor: 'rgba(99, 102, 241, 0.2)',
-                border: '1px solid rgba(99, 102, 241, 0.4)',
-                color: '#c7d2fe',
+                backgroundColor: 'var(--accent-subtle)',
+                border: '1px solid var(--accent-border)',
+                color: 'var(--accent-text)',
                 letterSpacing: '0.02em',
               }}
             >
@@ -150,11 +150,12 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
               className="report-muted"
               style={{
                 fontSize: '0.7rem',
-                fontFamily: 'monospace',
+                fontFamily: 'var(--font-mono)',
                 padding: '0.12rem 0.45rem',
                 borderRadius: '4px',
-                backgroundColor: 'rgba(255, 255, 255, 0.06)',
-                color: 'var(--text-muted)',
+                backgroundColor: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)',
+                color: 'var(--text-secondary)',
               }}
             >
               {meta.model}
@@ -167,15 +168,15 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
                   fontWeight: 600,
                   padding: '0.12rem 0.5rem',
                   borderRadius: '9999px',
-                  backgroundColor: 'rgba(245, 158, 11, 0.18)',
-                  border: '1px solid rgba(245, 158, 11, 0.4)',
-                  color: '#fbbf24',
+                  backgroundColor: 'var(--verdict-warn-bg)',
+                  border: '1px solid var(--verdict-warn-border)',
+                  color: 'var(--verdict-warn)',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '0.28rem',
                 }}
               >
-                <AlertTriangle size={11} />
+                <AlertTriangle size={11} aria-hidden="true" />
                 Session updated since draft
               </span>
             )}
@@ -189,17 +190,12 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
           {draft && onApplyDraft && (
             <button
               type="button"
+              className="btn btn-primary"
               onClick={handleApply}
               style={{
                 width: 'auto',
                 padding: '0.42rem 0.85rem',
                 fontSize: '0.82rem',
-                fontWeight: 600,
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid rgba(34, 197, 94, 0.45)',
-                backgroundColor: 'rgba(34, 197, 94, 0.16)',
-                color: '#86efac',
-                cursor: 'pointer',
                 whiteSpace: 'nowrap',
               }}
             >
@@ -209,7 +205,7 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
 
           <button
             type="button"
-            className="btn btn-primary"
+            className={draft ? 'btn btn-secondary' : 'btn btn-primary'}
             onClick={handleGenerate}
             disabled={loading || generating || !meta.configured || rateLimitCountdown > 0}
             style={{
@@ -220,7 +216,7 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
               opacity: !meta.configured || rateLimitCountdown > 0 ? 0.55 : 1,
             }}
           >
-            {draft ? <RefreshCw size={14} /> : <Sparkles size={14} />}
+            {draft ? <RefreshCw size={14} aria-hidden="true" /> : <Sparkles size={14} aria-hidden="true" />}
             <span>
               {generating
                 ? 'Generating...'
@@ -241,13 +237,13 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
           style={{
             padding: '0.65rem 0.85rem',
             borderRadius: '6px',
-            border: '1px solid rgba(148, 163, 184, 0.3)',
-            backgroundColor: 'rgba(15, 17, 26, 0.5)',
-            color: 'var(--text-muted)',
+            border: '1px solid var(--border-subtle)',
+            backgroundColor: 'var(--bg-elevated)',
+            color: 'var(--text-secondary)',
             fontSize: '0.82rem',
           }}
         >
-          AI rubric drafting is not configured on this server. Set <code style={{ color: '#e2e8f0' }}>GROQ_API_KEY</code> in the backend environment to enable Groq-powered draft generation.
+          AI rubric drafting is not configured on this server. Set <code style={{ color: 'var(--text-primary)' }}>GROQ_API_KEY</code> in the backend environment to enable Groq-powered draft generation.
         </div>
       )}
 
@@ -258,9 +254,9 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
             marginBottom: '0.75rem',
             padding: '0.5rem 0.75rem',
             borderRadius: '6px',
-            border: '1px solid rgba(34, 197, 94, 0.4)',
-            backgroundColor: 'rgba(34, 197, 94, 0.14)',
-            color: '#86efac',
+            border: '1px solid var(--verdict-pass-border)',
+            backgroundColor: 'var(--verdict-pass-bg)',
+            color: 'var(--verdict-pass)',
             fontSize: '0.82rem',
             display: 'flex',
             alignItems: 'center',
@@ -281,15 +277,15 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
       {/* Loading skeleton */}
       {(loading || generating) && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', padding: '0.5rem 0' }}>
-          <div style={{ height: '16px', width: '55%', borderRadius: '4px', backgroundColor: 'rgba(255,255,255,0.08)' }} />
-          <div style={{ height: '14px', width: '92%', borderRadius: '4px', backgroundColor: 'rgba(255,255,255,0.06)' }} />
+          <div style={{ height: '16px', width: '55%', borderRadius: '4px', backgroundColor: 'var(--bg-elevated)' }} />
+          <div style={{ height: '14px', width: '92%', borderRadius: '4px', backgroundColor: 'var(--bg-elevated)' }} />
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.65rem', marginTop: '0.35rem' }}>
             {[1, 2, 3, 4].map((i) => (
-              <div key={i} style={{ height: '76px', borderRadius: '8px', backgroundColor: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-color)' }} />
+              <div key={i} style={{ height: '76px', borderRadius: '8px', backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }} />
             ))}
           </div>
           {generating && (
-            <div style={{ fontSize: '0.78rem', color: '#a5b4fc', marginTop: '0.2rem' }}>
+            <div style={{ fontSize: '0.78rem', color: 'var(--accent-text)', marginTop: '0.2rem' }}>
               Synthesizing session evidence via Groq ({meta.model})...
             </div>
           )}
@@ -311,8 +307,8 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
             style={{
               padding: '0.85rem 1rem',
               borderRadius: '8px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'rgba(15, 17, 26, 0.52)',
+              border: '1px solid var(--border-subtle)',
+              backgroundColor: 'var(--bg-elevated)',
               display: 'flex',
               flexDirection: 'column',
               gap: '0.5rem',
@@ -334,7 +330,7 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
               </span>
               <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                 Confidence:{' '}
-                <strong style={{ color: CONF_COLORS[draft.confidence] || '#cbd5e1', textTransform: 'uppercase' }}>
+                <strong style={{ color: CONF_COLORS[draft.confidence] || 'var(--text-secondary)', textTransform: 'uppercase' }}>
                   {draft.confidence}
                 </strong>
               </span>
@@ -356,7 +352,7 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
           </div>
 
           {meta.ungroundedRefsRemoved > 0 && (
-            <div style={{ fontSize: '0.76rem', color: '#fbbf24' }}>
+            <div style={{ fontSize: '0.76rem', color: 'var(--verdict-warn)' }}>
               Notice: {meta.ungroundedRefsRemoved} ungrounded citation ID(s) returned by the model were automatically stripped during server validation.
             </div>
           )}
@@ -369,30 +365,33 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
                 style={{
                   padding: '0.75rem 0.9rem',
                   borderRadius: '8px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'rgba(15, 17, 26, 0.45)',
+                  border: '1px solid var(--border-subtle)',
+                  backgroundColor: 'var(--bg-canvas)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '0.45rem',
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                  <strong style={{ fontSize: '0.88rem' }}>{CRITERIA_LABELS[crit.key] || crit.key}</strong>
+                  <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>{CRITERIA_LABELS[crit.key] || crit.key}</strong>
                   <span
                     style={{
-                      fontSize: '0.78rem',
+                      fontFamily: 'var(--font-mono)',
+                      fontVariantNumeric: 'tabular-nums',
+                      fontSize: '0.76rem',
                       fontWeight: 700,
-                      padding: '0.1rem 0.48rem',
+                      padding: '0.12rem 0.5rem',
                       borderRadius: '5px',
-                      backgroundColor: crit.score != null ? 'rgba(99, 102, 241, 0.22)' : 'rgba(148, 163, 184, 0.14)',
-                      color: crit.score != null ? '#c7d2fe' : '#94a3b8',
+                      backgroundColor: 'var(--bg-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                      color: crit.score != null ? 'var(--text-primary)' : 'var(--text-secondary)',
                     }}
                   >
                     {crit.score != null ? `${crit.score} / 5` : 'N/A'}
                   </span>
                 </div>
 
-                <div style={{ fontSize: '0.81rem', lineHeight: 1.48, color: 'var(--text-muted)' }}>
+                <div style={{ fontSize: '0.81rem', lineHeight: 1.48, color: 'var(--text-secondary)' }}>
                   {crit.rationale}
                 </div>
 
@@ -403,12 +402,12 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
                         key={ref}
                         style={{
                           fontSize: '0.68rem',
-                          fontFamily: 'monospace',
+                          fontFamily: 'var(--font-mono)',
                           padding: '0.1rem 0.4rem',
                           borderRadius: '4px',
-                          backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                          border: '1px solid rgba(56, 189, 248, 0.3)',
-                          color: '#7dd3fc',
+                          backgroundColor: 'var(--accent-subtle)',
+                          border: '1px solid var(--accent-border)',
+                          color: 'var(--accent-text)',
                         }}
                       >
                         {ref}
@@ -422,29 +421,29 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
 
           {/* Strengths & Concerns */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem' }}>
-            <div style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(15, 17, 26, 0.4)' }}>
-              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#4ade80', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.4rem' }}>
+            <div style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}>
+              <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--verdict-pass)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.4rem' }}>
                 Strengths
               </div>
               {draft.strengths?.length ? (
-                <ul style={{ margin: 0, paddingLeft: '1.15rem', fontSize: '0.82rem', lineHeight: 1.5, color: 'var(--text-main)' }}>
+                <ul style={{ margin: 0, paddingLeft: '1.15rem', fontSize: '0.82rem', lineHeight: 1.5, color: 'var(--text-primary)' }}>
                   {draft.strengths.map((s, i) => <li key={i}>{s}</li>)}
                 </ul>
               ) : (
-                <span className="report-muted" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>None noted.</span>
+                <span className="report-muted" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>None noted.</span>
               )}
             </div>
 
-            <div style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(15, 17, 26, 0.4)' }}>
-              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.4rem' }}>
+            <div style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}>
+              <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--verdict-warn)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.4rem' }}>
                 Concerns &amp; Observations
               </div>
               {draft.concerns?.length ? (
-                <ul style={{ margin: 0, paddingLeft: '1.15rem', fontSize: '0.82rem', lineHeight: 1.5, color: 'var(--text-main)' }}>
+                <ul style={{ margin: 0, paddingLeft: '1.15rem', fontSize: '0.82rem', lineHeight: 1.5, color: 'var(--text-primary)' }}>
                   {draft.concerns.map((c, i) => <li key={i}>{c}</li>)}
                 </ul>
               ) : (
-                <span className="report-muted" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>None noted.</span>
+                <span className="report-muted" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>None noted.</span>
               )}
             </div>
           </div>
@@ -453,22 +452,22 @@ export const AiRubricDraftPanel = ({ interviewId, onApplyDraft }) => {
           {(draft.follow_up_questions?.length > 0 || draft.data_limitations?.length > 0) && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem' }}>
               {draft.follow_up_questions?.length > 0 && (
-                <div style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(15, 17, 26, 0.4)' }}>
-                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.4rem' }}>
+                <div style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}>
+                  <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--accent-text)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.4rem' }}>
                     Suggested Follow-Up Questions
                   </div>
-                  <ol style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.82rem', lineHeight: 1.5, color: 'var(--text-main)' }}>
+                  <ol style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.82rem', lineHeight: 1.5, color: 'var(--text-primary)' }}>
                     {draft.follow_up_questions.map((q, i) => <li key={i}>{q}</li>)}
                   </ol>
                 </div>
               )}
 
               {draft.data_limitations?.length > 0 && (
-                <div style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', border: '1px solid var(--border-color)', backgroundColor: 'rgba(15, 17, 26, 0.4)' }}>
-                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.4rem' }}>
+                <div style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}>
+                  <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.4rem' }}>
                     Data Limitations
                   </div>
-                  <ul style={{ margin: 0, paddingLeft: '1.15rem', fontSize: '0.82rem', lineHeight: 1.5, color: 'var(--text-muted)' }}>
+                  <ul style={{ margin: 0, paddingLeft: '1.15rem', fontSize: '0.82rem', lineHeight: 1.5, color: 'var(--text-secondary)' }}>
                     {draft.data_limitations.map((l, i) => <li key={i}>{l}</li>)}
                   </ul>
                 </div>

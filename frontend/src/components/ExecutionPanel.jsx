@@ -4,38 +4,38 @@ import { interviewApi } from '../api/interviewApi';
 import { getSocket } from '../api/socketClient';
 
 const getStatusColor = (status) => {
-  if (status === 'Accepted') return '#4ade80';
-  if (status === 'Time Limit Exceeded') return '#fbbf24';
-  if (status === 'Processing' || status === 'Submitting...') return 'var(--text-muted)';
-  return '#f87171';
+  if (status === 'Accepted') return 'var(--verdict-pass)';
+  if (status === 'Time Limit Exceeded') return 'var(--verdict-warn)';
+  if (status === 'Processing' || status === 'Submitting...') return 'var(--text-secondary)';
+  return 'var(--verdict-fail)';
 };
 
 const getVerdictBadgeStyle = (status) => {
   if (status === 'Accepted') {
     return {
-      color: '#4ade80',
-      backgroundColor: 'rgba(34, 197, 94, 0.16)',
-      borderColor: 'rgba(34, 197, 94, 0.4)'
+      color: 'var(--verdict-pass)',
+      backgroundColor: 'var(--verdict-pass-bg)',
+      borderColor: 'var(--verdict-pass-border)'
     };
   }
   if (status === 'Time Limit Exceeded') {
     return {
-      color: '#fbbf24',
-      backgroundColor: 'rgba(245, 158, 11, 0.16)',
-      borderColor: 'rgba(245, 158, 11, 0.4)'
+      color: 'var(--verdict-warn)',
+      backgroundColor: 'var(--verdict-warn-bg)',
+      borderColor: 'var(--verdict-warn-border)'
     };
   }
   if (status === 'Processing' || status === 'Submitting...') {
     return {
-      color: '#cbd5e1',
-      backgroundColor: 'rgba(148, 163, 184, 0.16)',
-      borderColor: 'rgba(148, 163, 184, 0.35)'
+      color: 'var(--verdict-neutral)',
+      backgroundColor: 'var(--verdict-neutral-bg)',
+      borderColor: 'var(--verdict-neutral-border)'
     };
   }
   return {
-    color: '#fca5a5',
-    backgroundColor: 'rgba(239, 68, 68, 0.16)',
-    borderColor: 'rgba(239, 68, 68, 0.4)'
+    color: 'var(--verdict-fail)',
+    backgroundColor: 'var(--verdict-fail-bg)',
+    borderColor: 'var(--verdict-fail-border)'
   };
 };
 
@@ -110,12 +110,12 @@ const CompilerOutputBlock = ({ status, text }) => {
         {expanded && (
           <pre
             style={{
-              backgroundColor: 'rgba(15, 17, 26, 0.65)',
+              backgroundColor: 'var(--bg-canvas)',
               padding: '0.55rem 0.65rem',
               borderTop: '1px solid rgba(245, 158, 11, 0.25)',
               margin: 0,
               whiteSpace: 'pre-wrap',
-              color: '#fcd34d',
+              color: 'var(--verdict-warn)',
               fontSize: '0.8rem',
               maxHeight: '150px',
               overflowY: 'auto'
@@ -148,7 +148,7 @@ const CompilerOutputBlock = ({ status, text }) => {
           borderRadius: '6px',
           margin: 0,
           whiteSpace: 'pre-wrap',
-          color: '#fca5a5',
+          color: 'var(--verdict-fail)',
           fontSize: '0.82rem',
           maxHeight: '160px',
           overflowY: 'auto'
@@ -732,19 +732,21 @@ export const ExecutionPanel = ({
   const tabButtonStyle = (isActive) => ({
     width: 'auto',
     flex: '0 0 auto',
-    padding: '0.3rem 0.55rem',
+    padding: '0.35rem 0.6rem',
     fontSize: '0.78rem',
-    borderRadius: '4px',
-    border: '1px solid',
-    borderColor: isActive ? 'var(--primary, #6366f1)' : 'transparent',
-    backgroundColor: isActive ? 'rgba(99, 102, 241, 0.15)' : 'transparent',
-    color: isActive ? 'var(--primary, #818cf8)' : 'var(--text-muted)',
-    fontWeight: isActive ? 600 : 400,
+    borderRadius: 0,
+    border: 'none',
+    borderBottom: '2px solid',
+    borderBottomColor: isActive ? 'var(--accent)' : 'transparent',
+    backgroundColor: 'transparent',
+    color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
+    fontWeight: isActive ? 600 : 500,
     cursor: 'pointer',
     whiteSpace: 'nowrap',
     display: 'inline-flex',
     alignItems: 'center',
-    gap: '0.3rem'
+    gap: '0.3rem',
+    transition: 'var(--transition)'
   });
 
   return (
@@ -775,7 +777,7 @@ export const ExecutionPanel = ({
         }}
       >
         <button
-          className="btn btn-primary"
+          className="btn btn-secondary"
           onClick={handleRunCode}
           disabled={isExecutionDisabled || isRunning || isSubmitting || !yDoc || !problemId}
           title={editorLocked ? 'Editor is locked by interviewer' : `Run Code (${runShortcutLabel})`}
@@ -788,32 +790,38 @@ export const ExecutionPanel = ({
           }}
         >
           <span>{isRunning ? 'Running...' : 'Run Code'}</span>
-          <kbd style={{ fontSize: '0.66rem', opacity: 0.78, fontFamily: 'inherit', fontWeight: 500 }}>
+          <kbd style={{ fontSize: '0.66rem', opacity: 0.75, fontFamily: 'var(--font-mono)', fontWeight: 500 }}>
             {isMac ? '⌘↵' : 'Ctrl+↵'}
           </kbd>
         </button>
 
         <button
-          className="btn btn-success"
+          className="btn btn-primary"
           onClick={handleSubmitCode}
           disabled={isExecutionDisabled || isRunning || isSubmitting || !yDoc || !problemId}
           title={editorLocked ? 'Editor is locked by interviewer' : `Submit Solution (${submitShortcutLabel})`}
           style={{
             padding: '0.32rem 0.75rem',
             fontSize: '0.78rem',
-            backgroundColor: 'var(--success-color, #22c55e)',
-            color: 'white',
-            border: 'none',
-            borderRadius: '4px',
-            cursor: (isExecutionDisabled || isRunning || isSubmitting || !yDoc || !problemId) ? 'not-allowed' : 'pointer',
-            opacity: (isExecutionDisabled || isRunning || isSubmitting || !yDoc || !problemId) ? 0.55 : 1,
             whiteSpace: 'nowrap',
             width: 'auto',
             flex: '0 0 auto'
           }}
         >
           <span>{isSubmitting ? 'Evaluating...' : 'Submit'}</span>
-          <kbd style={{ fontSize: '0.66rem', opacity: 0.85, fontFamily: 'inherit', fontWeight: 500 }}>
+          <kbd
+            style={{
+              fontSize: '0.66rem',
+              fontFamily: 'var(--font-mono)',
+              fontWeight: 600,
+              padding: '0.08rem 0.34rem',
+              marginLeft: '0.15rem',
+              borderRadius: '3px',
+              backgroundColor: 'rgba(255, 255, 255, 0.18)',
+              color: '#ffffff',
+              lineHeight: 1.3
+            }}
+          >
             {isMac ? '⌘⇧↵' : 'Ctrl+⇧+↵'}
           </kbd>
         </button>
@@ -971,7 +979,7 @@ export const ExecutionPanel = ({
                 border: '1px solid',
                 borderColor: errorStatus === 429 || errorStatus === 503 ? 'rgba(245, 158, 11, 0.45)' : 'rgba(239, 68, 68, 0.45)',
                 backgroundColor: errorStatus === 429 || errorStatus === 503 ? 'rgba(245, 158, 11, 0.12)' : 'rgba(239, 68, 68, 0.1)',
-                color: errorStatus === 429 || errorStatus === 503 ? '#fbbf24' : '#fca5a5',
+                color: errorStatus === 429 || errorStatus === 503 ? 'var(--verdict-warn)' : 'var(--verdict-fail)',
                 fontSize: '0.84rem'
               }}
             >

@@ -347,7 +347,7 @@ const renderElement = (el, isSelected, onElementPointerDown, onElementDoubleClic
           width={w}
           height={h}
           rx={6}
-          fill="rgba(15, 17, 26, 0.72)"
+          fill="rgba(14, 14, 16, 0.76)"
           stroke={isSelected ? '#38bdf8' : 'rgba(255,255,255,0.12)'}
           strokeWidth={1}
         />

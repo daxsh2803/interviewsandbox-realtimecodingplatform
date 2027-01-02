@@ -18,10 +18,14 @@ export const MainLayout = () => {
     <div className="min-h-screen">
       {user && (
         <header className="app-header">
-          <h2>Sandbox</h2>
-          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-            <span style={{ color: 'var(--text-muted)' }}>{user.email}</span>
-            <button className="btn btn-danger" onClick={logout} style={{ padding: '0.4rem 1rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1.15rem', letterSpacing: '-0.01em' }}>Interview Sandbox</h2>
+          <div style={{ display: 'flex', gap: '0.85rem', alignItems: 'center' }}>
+            <span style={{ color: 'var(--text-secondary)', fontSize: '0.86rem' }}>{user.email}</span>
+            <button
+              className="btn btn-secondary"
+              onClick={logout}
+              style={{ width: 'auto', padding: '0.35rem 0.85rem', fontSize: '0.82rem' }}
+            >
               Logout
             </button>
           </div>

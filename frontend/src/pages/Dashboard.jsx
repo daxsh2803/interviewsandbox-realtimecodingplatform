@@ -1,13 +1,26 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { interviewApi } from '../api/interviewApi';
 import { useNavigate } from 'react-router-dom';
 
+const STATUS_LABELS = {
+  SCHEDULED: 'Scheduled',
+  IN_PROGRESS: 'In Progress',
+  COMPLETED: 'Completed',
+  CANCELLED: 'Cancelled'
+};
+
+const ROLE_LABELS = {
+  INTERVIEWER: 'Interviewer',
+  CANDIDATE: 'Candidate'
+};
+
 const RECOMMENDATION_BADGES = {
-  STRONG_HIRE: { label: 'Strong Hire', color: '#4ade80', bg: 'rgba(34, 197, 94, 0.18)', border: 'rgba(34, 197, 94, 0.4)' },
-  HIRE: { label: 'Hire', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.18)', border: 'rgba(56, 189, 248, 0.4)' },
-  LEAN_HIRE: { label: 'Lean Hire', color: '#fbbf24', bg: 'rgba(245, 158, 11, 0.18)', border: 'rgba(245, 158, 11, 0.4)' },
-  NO_HIRE: { label: 'No Hire', color: '#f87171', bg: 'rgba(239, 68, 68, 0.18)', border: 'rgba(239, 68, 68, 0.4)' }
+  STRONG_HIRE: { label: 'Strong Hire', color: 'var(--verdict-pass)', bg: 'var(--verdict-pass-bg)', border: 'var(--verdict-pass-border)' },
+  HIRE: { label: 'Hire', color: 'var(--accent-text)', bg: 'var(--accent-subtle)', border: 'var(--accent-border)' },
+  LEAN_HIRE: { label: 'Lean Hire', color: 'var(--verdict-warn)', bg: 'var(--verdict-warn-bg)', border: 'var(--verdict-warn-border)' },
+  NO_HIRE: { label: 'No Hire', color: 'var(--verdict-fail)', bg: 'var(--verdict-fail-bg)', border: 'var(--verdict-fail-border)' }
 };
 
 export const Dashboard = () => {
@@ -22,7 +35,15 @@ export const Dashboard = () => {
   const [newDurationMinutes, setNewDurationMinutes] = useState(45);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState(null);
+  const [copiedId, setCopiedId] = useState(null);
   const navigate = useNavigate();
+
+  const handleCopyId = (id) => {
+    if (!id) return;
+    navigator.clipboard?.writeText(id).catch(() => {});
+    setCopiedId(id);
+    setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
+  };
 
   const fetchInterviews = async () => {
     try {
@@ -127,18 +148,13 @@ export const Dashboard = () => {
           <h1 style={{ margin: 0 }}>Dashboard</h1>
           <button
             type="button"
+            className="btn btn-secondary"
             onClick={() => navigate('/problems')}
             style={{
               width: 'auto',
               flex: '0 0 auto',
-              padding: '0.5rem 1rem',
-              fontSize: '0.88rem',
-              fontWeight: 500,
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'rgba(255, 255, 255, 0.06)',
-              color: 'var(--text-main)',
-              cursor: 'pointer',
+              padding: '0.48rem 1rem',
+              fontSize: '0.86rem',
               whiteSpace: 'nowrap'
             }}
           >
@@ -146,16 +162,28 @@ export const Dashboard = () => {
           </button>
         </div>
 
-        <div className="glass-card" style={{ maxWidth: '100%', marginBottom: '2rem' }}>
-          <h2>Welcome, {user.name || user.email}!</h2>
-          <p>You have successfully authenticated into the Sandbox platform.</p>
-
-          <div style={{ marginTop: '1rem', padding: '1rem', backgroundColor: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-md)' }}>
-            <h3 style={{ marginBottom: '0.5rem', fontSize: '1.2rem' }}>Account Details</h3>
-            <ul style={{ listStyle: 'none' }}>
-              <li><strong>Email:</strong> <span style={{ color: 'var(--text-muted)' }}>{user.email}</span></li>
-              <li><strong>Name:</strong> <span style={{ color: 'var(--text-muted)' }}>{user.name || 'N/A'}</span></li>
-            </ul>
+        <div
+          className="glass-card"
+          style={{
+            maxWidth: '100%',
+            marginBottom: '1.35rem',
+            padding: '0.85rem 1.25rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.75rem'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.65rem', flexWrap: 'wrap' }}>
+            <h2 style={{ fontSize: '1.05rem', margin: 0 }}>Welcome, {user.name || user.email}</h2>
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+              Signed in to Interview Sandbox
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flexWrap: 'wrap', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            <span><strong style={{ color: 'var(--text-primary)' }}>Email:</strong> {user.email}</span>
+            {user.name && <span><strong style={{ color: 'var(--text-primary)' }}>Name:</strong> {user.name}</span>}
           </div>
         </div>
 
@@ -219,9 +247,9 @@ export const Dashboard = () => {
                     fontWeight: 600,
                     borderRadius: '6px',
                     border: '1px solid',
-                    borderColor: active ? 'var(--primary)' : 'var(--border-color)',
-                    backgroundColor: active ? 'rgba(99, 102, 241, 0.2)' : 'rgba(255, 255, 255, 0.04)',
-                    color: active ? '#a5b4fc' : 'var(--text-muted)',
+                    borderColor: active ? 'var(--accent-border)' : 'var(--border-subtle)',
+                    backgroundColor: active ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+                    color: active ? 'var(--accent-text)' : 'var(--text-secondary)',
                     cursor: 'pointer',
                     whiteSpace: 'nowrap'
                   }}
@@ -232,8 +260,8 @@ export const Dashboard = () => {
                       fontSize: '0.7rem',
                       padding: '0.05rem 0.38rem',
                       borderRadius: '9999px',
-                      backgroundColor: active ? 'rgba(99, 102, 241, 0.3)' : 'rgba(255, 255, 255, 0.08)',
-                      color: active ? '#e0e7ff' : 'var(--text-muted)'
+                      backgroundColor: active ? 'var(--accent-subtle)' : 'var(--bg-elevated)',
+                      color: active ? 'var(--accent-text)' : 'var(--text-secondary)'
                     }}
                   >
                     {tab.count}
@@ -269,6 +297,7 @@ export const Dashboard = () => {
             ) : (
               <button
                 type="button"
+                className="btn btn-secondary"
                 onClick={() => {
                   setSearchQuery('');
                   setStatusFilter('ALL');
@@ -276,12 +305,7 @@ export const Dashboard = () => {
                 style={{
                   width: 'auto',
                   margin: '0 auto',
-                  padding: '0.45rem 1rem',
-                  borderRadius: 'var(--radius-md)',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'rgba(255, 255, 255, 0.06)',
-                  color: 'var(--text-main)',
-                  cursor: 'pointer'
+                  padding: '0.45rem 1rem'
                 }}
               >
                 Clear Filters
@@ -320,18 +344,61 @@ export const Dashboard = () => {
                       </span>
                     )}
                   </div>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: '1.25rem' }}>
-                    <p style={{ margin: '0 0 0.4rem 0' }}><strong>Status:</strong> {interview.status}</p>
-                    <p style={{ margin: '0 0 0.4rem 0' }}><strong>Role:</strong> {interview.role}</p>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', marginBottom: '1.1rem', display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      <span className={`status-badge status-${(interview.status || 'scheduled').toLowerCase()}`}>
+                        {STATUS_LABELS[interview.status] || interview.status}
+                      </span>
+                      <span className="role-badge">
+                        {ROLE_LABELS[interview.role] || interview.role}
+                      </span>
+                    </div>
                     {candidates.length > 0 && (
-                      <p style={{ margin: '0 0 0.4rem 0', wordBreak: 'break-word' }}>
-                        <strong>Candidate{candidates.length > 1 ? 's' : ''}:</strong>{' '}
+                      <p style={{ margin: 0, wordBreak: 'break-word' }}>
+                        <strong style={{ color: 'var(--text-primary)' }}>Candidate{candidates.length > 1 ? 's' : ''}:</strong>{' '}
                         {candidates.map((c) => c.name || c.email).join(', ')}
                       </p>
                     )}
-                    <p style={{ margin: 0, fontSize: '0.78rem', wordBreak: 'break-all' }}>
-                      <strong>ID:</strong> {interview.id}
-                    </p>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <code
+                        title={interview.id}
+                        data-interview-id={interview.id}
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '0.72rem',
+                          color: 'var(--text-secondary)',
+                          backgroundColor: 'var(--bg-elevated)',
+                          border: '1px solid var(--border-subtle)',
+                          borderRadius: '4px',
+                          padding: '0.1rem 0.4rem'
+                        }}
+                      >
+                        {String(interview.id || '').length > 13
+                          ? `${String(interview.id).slice(0, 8)}…${String(interview.id).slice(-4)}`
+                          : interview.id}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyId(interview.id)}
+                        title="Copy full interview ID"
+                        aria-label={`Copy interview ID ${interview.id}`}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: '22px',
+                          height: '22px',
+                          borderRadius: '4px',
+                          border: '1px solid var(--border-subtle)',
+                          backgroundColor: 'var(--bg-surface)',
+                          color: copiedId === interview.id ? 'var(--verdict-pass)' : 'var(--text-secondary)',
+                          cursor: 'pointer',
+                          padding: 0
+                        }}
+                      >
+                        {copiedId === interview.id ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                      </button>
+                    </div>
                   </div>
                   <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
                     <button
@@ -344,18 +411,13 @@ export const Dashboard = () => {
                     {interview.status === 'COMPLETED' && interview.role === 'INTERVIEWER' && (
                       <button
                         type="button"
+                        className="btn btn-secondary"
                         onClick={() => navigate(`/interviews/${interview.id}/report`)}
                         style={{
                           width: 'auto',
                           flex: '0 0 auto',
                           padding: '0.5rem 1rem',
                           fontSize: '0.88rem',
-                          fontWeight: 500,
-                          borderRadius: 'var(--radius-md)',
-                          border: '1px solid var(--border-color)',
-                          backgroundColor: 'rgba(255, 255, 255, 0.06)',
-                          color: 'var(--text-main)',
-                          cursor: 'pointer',
                           whiteSpace: 'nowrap'
                         }}
                       >
@@ -371,23 +433,10 @@ export const Dashboard = () => {
 
         {showCreateModal && (
           <div
-            style={{
-              position: 'fixed',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: 'rgba(0, 0, 0, 0.75)',
-              backdropFilter: 'blur(6px)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 1000,
-              padding: '1rem'
-            }}
+            className="modal-scrim"
             onClick={(e) => { if (e.target === e.currentTarget) setShowCreateModal(false); }}
           >
-            <div className="glass-card" style={{ width: '100%', maxWidth: '480px' }}>
+            <div className="modal-panel" style={{ width: '100%', maxWidth: '480px', padding: '1.75rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
                 <h3 style={{ margin: 0, fontSize: '1.4rem' }}>Create New Interview</h3>
                 <button
@@ -442,14 +491,10 @@ export const Dashboard = () => {
                 <div style={{ display: 'flex', gap: '1rem', marginTop: '2rem' }}>
                   <button
                     type="button"
-                    className="btn"
+                    className="btn btn-secondary"
                     onClick={() => setShowCreateModal(false)}
                     disabled={creating}
-                    style={{
-                      width: '50%',
-                      backgroundColor: 'rgba(255, 255, 255, 0.1)',
-                      color: 'var(--text-main)'
-                    }}
+                    style={{ width: '50%' }}
                   >
                     Cancel
                   </button>

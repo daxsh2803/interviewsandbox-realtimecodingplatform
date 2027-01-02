@@ -101,9 +101,9 @@ export const WorkspaceHeader = ({
               fontSize: '0.72rem',
               fontWeight: 600,
               borderRadius: '9999px',
-              border: '1px solid rgba(255, 255, 255, 0.16)',
-              backgroundColor: 'rgba(255, 255, 255, 0.06)',
-              color: 'var(--text-main)',
+              border: '1px solid var(--border-subtle)',
+              backgroundColor: 'var(--bg-elevated)',
+              color: 'var(--text-primary)',
               cursor: extendingTimer ? 'not-allowed' : 'pointer',
               opacity: extendingTimer ? 0.6 : 1,
               whiteSpace: 'nowrap'
@@ -119,7 +119,7 @@ export const WorkspaceHeader = ({
   return (
     <header className="workspace-header">
       <div className="workspace-header-left">
-        <button className="btn btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.875rem', width: 'auto' }} onClick={() => navigate('/dashboard')}>
+        <button className="btn btn-secondary" style={{ padding: '0.32rem 0.7rem', fontSize: '0.8rem', width: 'auto' }} onClick={() => navigate('/dashboard')}>
           &larr; Dashboard
         </button>
         <h2 style={{ fontSize: '1.15rem', margin: 0, marginLeft: '0.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -134,11 +134,11 @@ export const WorkspaceHeader = ({
               display: 'inline-flex',
               alignItems: 'center',
               marginLeft: '0.75rem',
-              padding: '0.16rem',
-              borderRadius: '7px',
-              backgroundColor: 'rgba(15, 17, 26, 0.7)',
-              border: '1px solid var(--border-color)',
-              gap: '0.16rem',
+              padding: '2px',
+              borderRadius: '6px',
+              backgroundColor: 'var(--bg-canvas)',
+              border: '1px solid var(--border-subtle)',
+              gap: '2px',
               flexShrink: 0
             }}
           >
@@ -157,8 +157,8 @@ export const WorkspaceHeader = ({
                 fontWeight: 600,
                 borderRadius: '5px',
                 border: 'none',
-                backgroundColor: workspaceMode === 'code' ? 'var(--primary, #6366f1)' : 'transparent',
-                color: workspaceMode === 'code' ? '#ffffff' : 'var(--text-muted)',
+                backgroundColor: workspaceMode === 'code' ? 'var(--bg-elevated)' : 'transparent',
+                color: workspaceMode === 'code' ? 'var(--text-primary)' : 'var(--text-secondary)',
                 cursor: 'pointer',
                 whiteSpace: 'nowrap'
               }}
@@ -181,8 +181,8 @@ export const WorkspaceHeader = ({
                 fontWeight: 600,
                 borderRadius: '5px',
                 border: 'none',
-                backgroundColor: workspaceMode === 'whiteboard' ? 'var(--primary, #6366f1)' : 'transparent',
-                color: workspaceMode === 'whiteboard' ? '#ffffff' : 'var(--text-muted)',
+                backgroundColor: workspaceMode === 'whiteboard' ? 'var(--bg-elevated)' : 'transparent',
+                color: workspaceMode === 'whiteboard' ? 'var(--text-primary)' : 'var(--text-secondary)',
                 cursor: 'pointer',
                 whiteSpace: 'nowrap'
               }}
@@ -211,9 +211,9 @@ export const WorkspaceHeader = ({
               fontWeight: 600,
               borderRadius: '9999px',
               border: '1px solid',
-              borderColor: callActive ? 'rgba(239, 68, 68, 0.45)' : 'rgba(34, 197, 94, 0.4)',
-              backgroundColor: callActive ? 'rgba(239, 68, 68, 0.16)' : 'rgba(34, 197, 94, 0.14)',
-              color: callActive ? '#fca5a5' : '#4ade80',
+              borderColor: callActive ? 'var(--verdict-fail-border)' : 'var(--border-strong)',
+              backgroundColor: callActive ? 'var(--verdict-fail-bg)' : 'var(--bg-elevated)',
+              color: callActive ? 'var(--verdict-fail)' : 'var(--text-primary)',
               cursor: callConnecting ? 'wait' : 'pointer',
               whiteSpace: 'nowrap'
             }}
@@ -235,7 +235,7 @@ export const WorkspaceHeader = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
             <span style={{
               width: '8px', height: '8px', borderRadius: '50%',
-              backgroundColor: socketStatus === 'Connected' ? '#4ade80' : '#f87171'
+              backgroundColor: socketStatus === 'Connected' ? 'var(--verdict-pass)' : 'var(--verdict-fail)'
             }}></span>
             {socketStatus}
           </div>

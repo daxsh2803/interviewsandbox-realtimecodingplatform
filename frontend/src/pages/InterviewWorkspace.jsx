@@ -715,7 +715,7 @@ export const InterviewWorkspace = () => {
 
   if (loading) {
     return (
-      <div className="loader-container">
+      <div className="loader-container" data-surface="workspace">
         <div className="spinner"></div>
       </div>
     );
@@ -772,7 +772,7 @@ export const InterviewWorkspace = () => {
   const showDemoHelper = user?.email === 'demo@interviewsandbox.dev' && userRole === 'INTERVIEWER' && !isCompleted && !demoBannerDismissed;
 
   return (
-    <div className="workspace-layout" data-joined={isInterviewJoined}>
+    <div className="workspace-layout" data-surface="workspace" data-joined={isInterviewJoined}>
       {draggingPane && (
         <div
           style={{
